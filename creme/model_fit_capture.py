@@ -13,6 +13,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from . import model_fit_episodes as _episodes
+
 
 class CaptureError(ValueError):
     pass
@@ -181,9 +183,12 @@ def muse_turn(record: dict[str, Any], number: int) -> dict[str, Any]:
 # usage ends the attempt) or `"after"` (the `fallback_message` iteration
 # starts the next attempt).
 
-CLAUDE_FAMILIES = {"claude-fable-5-1": "fable", "claude-fable-5-2": "fable",
-                   "claude-opus-5-5": "opus", "claude-opus-4-8": "opus",
-                   "claude-sonnet-5-5": "sonnet", "claude-haiku-5-5": "haiku"}
+# Current releases plus, as history only, the retired releases that earlier
+# transcripts record (`claude-fable-5-1`, `claude-opus-4-8`). Reading an old
+# transcript needs them; configuring or proposing them is refused at dispatch.
+CLAUDE_FAMILIES = {**{release: family for family, release in
+                      _episodes.CLAUDE_CODE_CURRENT_RELEASES.items()},
+                   **_episodes.CLAUDE_CODE_RETIRED_RELEASES}
 CLAUDE_PROFILE_EFFORTS = {1: "low", 2: "medium", 3: "high", 4: "xhigh", 5: "max"}
 CLAUDE_AGENT_TOOLS = ("Agent", "Task")
 _SYNTHETIC = "<synthetic>"

@@ -145,8 +145,11 @@ model, and re-dispatch the remainder to smaller workers.
 Use the client-visible model name, not a redundant API-family prefix or suffix
 that the user does not select. For Codex, select **6.2 Sol** (`gpt-6.2-sol`) for standard work and **6.2 Astra**
 (`gpt-6.2-astra`) for frontier work as of 2026-11-20. Luna remains available for efficient
-bounded work. The Claude Code choices are **Fable**, **Opus** (Opus 5.5), and
-**Sonnet**; its Muse choice, reconciled 2026-09-11, is
+bounded work. The Claude Code choices, as of 2026-11-28, are **Fable 5.2**
+(`claude-fable-5-2`), **Opus 5.5** (`claude-opus-5-5`), **Sonnet 5.5**
+(`claude-sonnet-5-5`) and **Haiku 5.5** (`claude-haiku-5-5`), each at low,
+medium, high, xhigh or max effort; model-fit refuses any other Claude release for
+a Claude Code population or proposal. Its Muse choice, reconciled 2026-09-11, is
 **muse-spark**, selected at launch with `--model`. Recheck those names at
 launch rather than treating this snapshot as a permanent product catalogue.
 

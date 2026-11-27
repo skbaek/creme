@@ -41,6 +41,15 @@ SCHEMA_VERSION = 4
 CODEX_CURRENT_RELEASES = {"sol": "gpt-6.2-sol", "astra": "gpt-6.2-astra"}
 CODEX_PREVIOUS_RELEASES = {"sol": "gpt-6.1-sol", "astra": "gpt-6-astra"}
 
+# The Claude Code range a population may be configured with and a proposal may
+# name (2026-11-28). Every other Claude release is retired from dispatch.
+CLAUDE_CODE_CURRENT_RELEASES = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5",
+                                "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+# History only: retired releases that stored populations and old transcripts
+# name. A refresh maps them to their family's current release; nothing new
+# may be configured or proposed with them.
+CLAUDE_CODE_RETIRED_RELEASES = {"claude-fable-5-1": "fable", "claude-opus-4-8": "opus"}
+
 # Older decisions predate catalogue snapshots. The first 6.2 migration
 # recorded the selected release. Earlier dispatches recorded neither field.
 CODEX_OPPORTUNITY_RELEASE = """COALESCE(json_extract(o.decision, ?),

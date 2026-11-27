@@ -72,6 +72,10 @@ def configure(store, policy_id: str, config: dict, mode: str = "shadow"):
             raise RuntimeError("candidate needs an observed catalogue release and fixed recipe")
         if family in E.CODEX_CURRENT_RELEASES and c["release"] != E.CODEX_CURRENT_RELEASES[family]:
             raise RuntimeError(f"{family} population requires {E.CODEX_CURRENT_RELEASES[family]}")
+        if (config["execution_client"] == "claude-code"
+                and c["release"] != E.CLAUDE_CODE_CURRENT_RELEASES.get(family)):
+            raise RuntimeError(f"{c['release']!r} is not the current Claude Code {family} release "
+                               f"{E.CLAUDE_CODE_CURRENT_RELEASES.get(family)!r}")
         candidate = Candidate(c["option"], c.get("token_bound"), c["prior_tokens"],
                               c.get("bound_assumption", "unavailable"))
         candidate.validate()
@@ -98,8 +102,68 @@ def configure(store, policy_id: str, config: dict, mode: str = "shadow"):
     return _policy(store, policy_id)[0]
 
 
-def _current_codex_population(store, policy_id):
+# Successor suffixes and their predecessor registry keys, per client.
+SUCCESSORS = {"codex": ("-codex-6.2", "codex-predecessor:"),
+              "claude-code": ("-claude-2026-11", "claude-predecessor:")}
+
+
+def _current_population(store, policy_id):
+    """The population new work through ``policy_id`` dispatches to."""
     policy, config = _policy(store, policy_id)
+    if config["execution_client"] == "claude-code":
+        return _current_claude_population(store, policy, config)
+    return _current_codex_population(store, policy, config)
+
+
+def _claude_successor_candidates(policy_id, config):
+    """Fable on its current release; Haiku beside Sonnet at Sonnet's efforts.
+
+    Only a population naming a retired release changes. A population without
+    Sonnet options (a feasible set declared without the cheap tiers) gets no
+    Haiku. Fixed fields of each added Haiku option copy its Sonnet sibling.
+    """
+    candidates, changed = [], False
+    for candidate in config["candidates"]:
+        family = candidate["option"].split("/")[0]
+        release = candidate["release"]
+        current = E.CLAUDE_CODE_CURRENT_RELEASES.get(family)
+        if release != current:
+            if E.CLAUDE_CODE_RETIRED_RELEASES.get(release) != family or current is None:
+                raise RuntimeError(f"unexpected release {release!r} for {family} in {policy_id}")
+            candidate, changed = {**candidate, "release": current}, True
+        candidates.append(candidate)
+    if not changed:
+        return config["candidates"]
+    options = {c["option"] for c in candidates}
+    if not any(o.startswith("haiku/") for o in options):
+        sonnet = [c for c in candidates if c["option"].startswith("sonnet/")]
+        haiku = [{**c, "option": "haiku/" + c["option"].split("/")[1],
+                  "release": E.CLAUDE_CODE_CURRENT_RELEASES["haiku"]} for c in sonnet]
+        if haiku:
+            last = max(i for i, c in enumerate(candidates) if c["option"].startswith("sonnet/"))
+            candidates[last + 1:last + 1] = haiku
+    return candidates
+
+
+def _register_successor(store, client, policy_id, policy, config, candidates):
+    suffix, key = SUCCESSORS[client]
+    successor = policy_id + suffix
+    config = {**config, "candidates": candidates}
+    current = configure(store, successor, config, policy["mode"])
+    store.conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", (key + successor, policy_id))
+    return current, config
+
+
+def _current_claude_population(store, policy, config):
+    policy_id = policy["policy_id"]
+    candidates = _claude_successor_candidates(policy_id, config)
+    if candidates == config["candidates"]:
+        return policy, config
+    return _register_successor(store, "claude-code", policy_id, policy, config, candidates)
+
+
+def _current_codex_population(store, policy, config):
+    policy_id = policy["policy_id"]
     if config["execution_client"] != "codex":
         return policy, config
     candidates = []
@@ -113,34 +177,38 @@ def _current_codex_population(store, policy_id):
         candidates.append(candidate)
     if candidates == config["candidates"]:
         return policy, config
-    successor = policy_id + "-codex-6.2"
-    config = {**config, "candidates": candidates}
-    current = configure(store, successor, config, policy["mode"])
-    store.conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)",
-                       ("codex-predecessor:" + successor, policy_id))
-    return current, config
+    return _register_successor(store, "codex", policy_id, policy, config, candidates)
+
+
+def _refresh(store, client):
+    with E._write_txn(store.conn):
+        rows = store.conn.execute(
+            "SELECT policy_id FROM fit_policies WHERE json_extract(config,'$.execution_client')=? "
+            "ORDER BY policy_id", (client,)).fetchall()
+        successors = {}
+        for row in rows:
+            old = row["policy_id"]
+            current, _ = _current_population(store, old)
+            if old != current["policy_id"]:
+                successors[old] = current["policy_id"]
+    return {"status": "OK", "successors": successors}
 
 
 def refresh_codex(store):
     """Create immutable successors for this host's existing Codex populations."""
-    with E._write_txn(store.conn):
-        rows = store.conn.execute(
-            "SELECT policy_id FROM fit_policies WHERE json_extract(config,'$.execution_client')='codex' "
-            "ORDER BY policy_id").fetchall()
-        successors = {}
-        for row in rows:
-            old = row["policy_id"]
-            current, _ = _current_codex_population(store, old)
-            if old != current["policy_id"]:
-                successors[old] = current["policy_id"]
-    return {"status": "OK", "successors": successors}
+    return _refresh(store, "codex")
+
+
+def refresh_claude(store):
+    """Create immutable successors for Claude Code populations naming a retired release."""
+    return _refresh(store, "claude-code")
 
 
 def set_mode(store, policy_id, mode, reason, event_id):
     if mode not in {"off", "shadow", "active"} or not reason:
         raise RuntimeError("mode and reason required")
     with E._write_txn(store.conn):
-        current, _ = _current_codex_population(store, policy_id)
+        current, _ = _current_population(store, policy_id)
         if E._record_event(store.conn, event_id, "policy.mode",
                             {"policy_id": policy_id, "mode": mode, "reason": reason}):
             store.conn.execute("UPDATE fit_policies SET mode=? WHERE policy_id=?", (mode, current["policy_id"]))
@@ -221,15 +289,16 @@ def statistics(store, config, candidate):
 
 def _budget_scope(store, policy_id):
     # Migration moves the dispatch population while retaining its one allowance.
-    row = store.conn.execute("SELECT value FROM meta WHERE key=?",
-                             ("codex-predecessor:" + policy_id,)).fetchone()
-    if row:
-        return row["value"], policy_id
-    successor = policy_id + "-codex-6.2"
-    registered = store.conn.execute("SELECT value FROM meta WHERE key=?",
-                                    ("codex-predecessor:" + successor,)).fetchone()
-    if registered and registered["value"] == policy_id:
-        return policy_id, successor
+    for suffix, key in SUCCESSORS.values():
+        row = store.conn.execute("SELECT value FROM meta WHERE key=?", (key + policy_id,)).fetchone()
+        if row:
+            return row["value"], policy_id
+    for suffix, key in SUCCESSORS.values():
+        successor = policy_id + suffix
+        registered = store.conn.execute("SELECT value FROM meta WHERE key=?",
+                                        (key + successor,)).fetchone()
+        if registered and registered["value"] == policy_id:
+            return policy_id, successor
     return policy_id, policy_id
 
 
@@ -280,13 +349,13 @@ def prepare(store, episode_id, policy_id, milestones, master_client, opportunity
             previous_request = json.loads(prior["request"])
             previous_request.setdefault("features", {})
             if request["policy_id"] != previous_request["policy_id"]:
-                current, _ = _current_codex_population(store, request["policy_id"])
+                current, _ = _current_population(store, request["policy_id"])
                 if current["policy_id"] == prior["policy_id"]:
                     request["policy_id"] = previous_request["policy_id"]
             if encode(previous_request) != encode(request):
                 raise E.ConflictError("opportunity id reused with changed task")
             return json.loads(prior["decision"])
-        policy, config = _current_codex_population(store, policy_id)
+        policy, config = _current_population(store, policy_id)
         policy_id = policy["policy_id"]
         if (features or {}) != config.get("context_features", {}):
             raise RuntimeError("task features differ from this fixed context; choose another policy population")

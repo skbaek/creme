@@ -140,6 +140,19 @@ Keep each observation in its declared task and context band. As ordinary code
 changes, proof work, fact-finding and reviews arrive, use their own populations
 and record the effective effort along with the release.
 
+The Claude Code range is Fable 5.2 (`claude-fable-5-2`), Opus 5.5
+(`claude-opus-5-5`), Sonnet 5.5 (`claude-sonnet-5-5`) and Haiku 5.5
+(`claude-haiku-5-5`), each at low, medium, high, xhigh and max; a Claude Code
+population cannot be configured, nor a proposal made, with any other Claude
+release. Beside the Codex refresh, `python3 -m creme model-fit episode
+refresh-claude` creates the same kind of successor (`<policy>-claude-2026-11`)
+for each Claude Code population that names a retired release (Fable 5.1, Opus
+4.8): Fable options move to Fable 5.2, and a population with Sonnet options
+gains Haiku 5.5 options at Sonnet's efforts. A population declared without
+Sonnet (open proof, statement freezing) gains no Haiku. Old transcripts that
+record a retired release stay readable for acceptance. Antigravity's Claude
+families are a separate client and are not affected.
+
 A cold default is provisional. Cumulative moments use only the fully joined
 prefix in each candidate's pre-outcome launch order. Later completions count
 immediately for accounting but do not skip an earlier unresolved observation in

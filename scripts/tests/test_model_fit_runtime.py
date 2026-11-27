@@ -214,6 +214,111 @@ class RuntimeTest(unittest.TestCase):
         R.submit(self.store, accept_receipt("10"))
         self.assertEqual(R.closure(self.store, "10"), {"episode_status": "closed"})
 
+    def claude_population(self, policy, families, default="opus/high", mode="shadow"):
+        """Store a population as configured before the 2026-11 Claude refresh."""
+        from unittest.mock import patch
+
+        releases = {"fable": "claude-fable-5-1", "opus": "claude-opus-5-5",
+                    "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+        efforts = ("low", "medium", "high", "xhigh", "max")
+        candidates = [dict(option=f"{family}/{effort}", release=releases[family],
+                           route="claude-agent-tool", recipe_version="worker-then-master-verify-v1",
+                           prior_tokens=100000, bound_assumption="unavailable")
+                      for family in families for effort in efforts]
+        config = base_config(execution_client="claude-code", default=default, candidates=candidates)
+        with patch.dict(E.CLAUDE_CODE_CURRENT_RELEASES, {"fable": "claude-fable-5-1"}):
+            R.configure(self.store, policy, config, mode=mode)
+        return config
+
+    def test_claude_refresh_moves_fable_and_adds_haiku_beside_sonnet(self):
+        wide = self.claude_population("cc-wide", ("fable", "opus", "sonnet"))
+        narrow = self.claude_population("cc-narrow", ("fable", "opus"), default="opus/xhigh")
+        current = self.claude_population("cc-current", ("opus", "sonnet"))
+        successors = R.refresh_claude(self.store)["successors"]
+        self.assertEqual(set(successors), {"cc-wide", "cc-narrow"})
+        for old, config in (("cc-wide", wide), ("cc-narrow", narrow)):
+            _, new = R._policy(self.store, successors[old])
+            releases = {c["release"] for c in new["candidates"]}
+            self.assertFalse(releases - set(E.CLAUDE_CODE_CURRENT_RELEASES.values()))
+            self.assertIn("claude-fable-5-2", releases)
+            self.assertEqual({k: v for k, v in new.items() if k != "candidates"},
+                             {k: v for k, v in config.items() if k != "candidates"})
+        options = [c["option"] for c in R._policy(self.store, successors["cc-wide"])[1]["candidates"]]
+        sonnet = [o.split("/")[1] for o in options if o.startswith("sonnet/")]
+        self.assertEqual([o.split("/")[1] for o in options if o.startswith("haiku/")], sonnet)
+        self.assertEqual(options[:10], [c["option"] for c in wide["candidates"]][:10])
+        narrow_options = [c["option"] for c in R._policy(self.store, successors["cc-narrow"])[1]["candidates"]]
+        self.assertEqual(narrow_options, [c["option"] for c in narrow["candidates"]])
+        self.assertEqual(R._policy(self.store, "cc-current")[1], current)
+        # Idempotent: a second run reports the same successors and writes nothing.
+        before = self.store.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        rows = list(map(tuple, self.store.conn.execute("SELECT * FROM fit_policies ORDER BY policy_id")))
+        self.assertEqual(R.refresh_claude(self.store)["successors"], successors)
+        self.assertEqual(self.store.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], before)
+        self.assertEqual(list(map(tuple, self.store.conn.execute(
+            "SELECT * FROM fit_policies ORDER BY policy_id"))), rows)
+
+    def test_claude_old_id_resolves_successor_and_history_stays_readable(self):
+        config = self.claude_population("cc-old", ("fable", "opus", "sonnet"), default="fable/high",
+                                        mode="active")
+        from unittest.mock import patch
+        with patch.dict(E.CLAUDE_CODE_CURRENT_RELEASES, {"fable": "claude-fable-5-1"}):
+            past = self.prepare("past", "cc-old", master="claude-code")
+        self.assertEqual((past["policy_id"], past["release"]), ("cc-old", "claude-fable-5-1"))
+        new = self.prepare("next", "cc-old", master="claude-code")
+        self.assertNotEqual(new["policy_id"], "cc-old")
+        self.assertEqual(new["policy_id"], R.refresh_claude(self.store)["successors"]["cc-old"])
+        self.assertEqual(new["mode"], "active")
+        self.assertIn("haiku/low", new["eligible_options"])
+        self.assertTrue(all(R._policy(self.store, new["policy_id"])[1]["candidates"][i]["release"]
+                            in E.CLAUDE_CODE_CURRENT_RELEASES.values() for i in range(20)))
+        self.assertEqual(self.prepare("past", "cc-old", master="claude-code"), past)
+        self.assertEqual(self.prepare("next", new["policy_id"], master="claude-code"), new)
+        # The old episode keeps its actual release; the receipt still applies.
+        result = R.submit(self.store, run_receipt("past", "past-run", "fable/high",
+                          release="claude-fable-5-1", route="claude-agent-tool"))
+        self.assertEqual(result["status"], "applied")
+        R.submit(self.store, accept_receipt("past"))
+        old_fable = self.candidate(config, "fable/high")
+        self.assertEqual(R.statistics(self.store, config, old_fable).n, 1)
+        _, successor = R._policy(self.store, new["policy_id"])
+        self.assertEqual(R.statistics(self.store, successor, self.candidate(successor, "fable/high")).n, 0)
+        self.assertEqual(R._policy(self.store, "cc-old")[1], config)
+        self.assertEqual(R.table(self.store, "cc-old")["policy_id"], "cc-old")
+        self.assertEqual(E.get_episode(self.store, "past")["status"], "closed")
+        # Mode through the old id controls the successor, as for Codex.
+        R.set_mode(self.store, "cc-old", "off", "rollback", "cc-rollback")
+        self.assertEqual(self.prepare("later", "cc-old", master="claude-code")["mode"], "off")
+
+    def test_claude_code_refuses_retired_and_unlisted_releases(self):
+        config = self.claude_population("cc-hist", ("fable", "opus"))
+        self.assertEqual(R.configure(self.store, "cc-hist", config)["policy_id"], "cc-hist")
+        for release in ("claude-fable-5-1", "claude-fable-5", "claude-opus-4-8"):
+            family = "opus" if "opus" in release else "fable"
+            candidate = dict(option=family + "/high", release=release, route="claude-agent-tool",
+                             recipe_version="r1", prior_tokens=100)
+            bad = base_config(execution_client="claude-code", default=family + "/high",
+                              candidates=[candidate])
+            with self.assertRaisesRegex(R.RuntimeError, "not the current Claude Code"):
+                R.configure(self.store, "fresh-" + release, bad)
+        mismatched = base_config(execution_client="claude-code", default="haiku/low", candidates=[
+            dict(option="haiku/low", release="claude-sonnet-5-5", route="claude-agent-tool",
+                 recipe_version="r1", prior_tokens=100)])
+        with self.assertRaisesRegex(R.RuntimeError, "not the current Claude Code"):
+            R.configure(self.store, "mismatch", mismatched)
+        # Antigravity's own Claude families are another client and stay current.
+        agy = base_config(execution_client="antigravity", default="claude-opus-5-5/low", candidates=[
+            dict(option="claude-opus-5-5/low", release="claude-opus-5-5", route="antigravity-run",
+                 recipe_version="r1", prior_tokens=100)])
+        self.assertEqual(R.configure(self.store, "agy", agy)["policy_id"], "agy")
+        self.assertEqual(R.refresh_claude(self.store)["successors"], {"cc-hist": "cc-hist-claude-2026-11"})
+        # A stored population naming an unknown release cannot propose.
+        self.store.conn.execute("UPDATE fit_policies SET config=replace(config,'claude-fable-5-2','claude-fable-4') "
+                                "WHERE policy_id='cc-hist-claude-2026-11'")
+        self.store.conn.commit()
+        with self.assertRaisesRegex(R.RuntimeError, "unexpected release"):
+            self.prepare("no", "cc-hist-claude-2026-11", master="claude-code")
+
     def test_current_native_ultra_is_selectable_for_both_new_models(self):
         for family, release in E.CODEX_CURRENT_RELEASES.items():
             option = family + "/ultra"

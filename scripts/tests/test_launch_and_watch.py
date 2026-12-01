@@ -283,9 +283,11 @@ class _RetractingHost(_FakeHost):
         host = self
 
         class FakeWatchdog:
-            def __init__(self, goal, proc, **_kwargs):
+            def __init__(self, goal, proc, **kwargs):
                 host.watchdogs += 1
                 self.retracted = host.next_retracted
+                self.disk_stop = getattr(host, "disk_stop", None) if self.retracted else None
+                host.watcher_options = kwargs
                 self.cleanup_proved = True
                 self.min_available_gib = 1.2
                 self.events = (
@@ -336,7 +338,16 @@ class RetractedOutcomeTest(unittest.TestCase):
         self.assertEqual(host.watchdogs, 1)
         host = _RetractingHost({"Pkg.Base": set()}, limit_gib=64)
         self.assertEqual(host.run(["Pkg.Base"], watchdog=False), 0)
-        self.assertEqual((host.acquires[-1]["watched"], host.watchdogs), (False, 0))
+        self.assertEqual((host.acquires[-1]["watched"], host.watchdogs), (False, 1))
+        self.assertIsNone(host.watcher_options["probe"]())
+        self.assertTrue(callable(host.watcher_options["disk_probe"]))
+
+    def test_disk_stop_returns_a_hard_refusal_instead_of_a_retryable_retraction(self) -> None:
+        host = _RetractingHost({"Pkg.Base": set()}, limit_gib=64, retract={"Pkg.Base": 1})
+        host.disk_stop = "backing volume is LOW"
+        self.assertEqual(host.run(["Pkg.Base"]), owned.GUARD_REFUSAL_EXIT)
+        self.assertIn("DISK STOP", host.summary()["hint"])
+        self.assertEqual(host.releases, 1)
 
 
 class RetractionSettlesTest(unittest.TestCase):

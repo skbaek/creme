@@ -175,6 +175,11 @@ On the user's direction to start as master, the session runs:
    resolves the configured goal store and verifies that its `master/`
    subtree is ignored and untracked. If no store is configured, or this
    privacy check fails, do not enter persistent master mode.
+   On WSL, also run `python3 -m creme disk watch` under the client's background
+   watcher. Read the first result before material writes. A disk stop allows
+   master entry for recovery, and pauses dispatch and disk-writing work. Report
+   the binding volume and free space to the user. See
+   [WSL disk protection](wsl-disk.md).
 2. Read `master/README.md`, the bounded validated continuity digest, every
    current file in `master/intent/` (not `intent/archive/`, which holds
    fulfilled session directives), and the open findings in `master/audits/`.

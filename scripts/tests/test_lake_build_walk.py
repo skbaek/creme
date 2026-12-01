@@ -241,6 +241,7 @@ class _FakeHost:
         class QuietWatchdog:
             def __init__(self, *_args, **_kwargs):
                 self.retracted = False
+                self.disk_stop = None
                 self.cleanup_proved = True
                 self.min_available_gib = None
                 self.events: list[str] = []

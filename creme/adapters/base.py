@@ -10,6 +10,10 @@ from typing import Any, Callable, Optional
 from .session import codex_process_witness, lock_alive
 
 
+class CopyCleanupUnproved(RuntimeError):
+    """The copy supervisor could not verify that the stage has no live writer."""
+
+
 # Swap/compressor pressure that an aggregate "free percentage" can hide.
 #
 # Darwin's `memory_pressure` free percentage counts compressed and swapped-out
@@ -304,6 +308,7 @@ class Adapter:
         success_detail: str,
         unavailable_detail: str,
         optimized_copy: Callable[[Path], bool],
+        allow_fallback: bool = True,
     ) -> CapabilityResult:
         if not source.is_dir() or destination.exists():
             # Bypass the platform override: both optimized adapters enter this
@@ -325,7 +330,9 @@ class Adapter:
                     dir=destination.parent,
                 )
             )
-        except OSError:
+        except OSError as exc:
+            if not allow_fallback:
+                return self.result("cache_copy", "ERROR", f"cannot allocate copy staging: {exc}", preview_data)
             fallback = self._portable_cache_copy(source, destination)
             return self.result(
                 "cache_copy",
@@ -335,6 +342,7 @@ class Adapter:
             )
 
         staged = stage_root / "payload"
+        cleanup_proved = True
         try:
             optimized = optimized_copy(staged)
             if optimized:
@@ -365,6 +373,8 @@ class Adapter:
                     )
                 return self.result("cache_copy", "OK", success_detail, data)
 
+            if not allow_fallback:
+                return self.result("cache_copy", "ERROR", unavailable_detail, preview_data)
             fallback = self._portable_cache_copy(source, destination)
             return self.result(
                 "cache_copy",
@@ -372,7 +382,12 @@ class Adapter:
                 f"{unavailable_detail}; {fallback.detail}",
                 fallback.data,
             )
+        except CopyCleanupUnproved as exc:
+            cleanup_proved = False
+            return self.result("cache_copy", "ERROR", str(exc),
+                               {**preview_data, "preserved_stage": str(stage_root)})
         finally:
             # This path was allocated by mkdtemp above and is never a caller's
             # destination. A failed direct fallback is deliberately retained.
-            shutil.rmtree(stage_root, ignore_errors=True)
+            if cleanup_proved:
+                shutil.rmtree(stage_root, ignore_errors=True)

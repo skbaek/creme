@@ -25,6 +25,9 @@ class ContainedMemoryTest(unittest.TestCase):
         # temporary directory is under the /var -> /private/var symlink.
         self.root = Path(self.tmp.name).resolve()
         self.creme = self.root / "creme"
+        disk = mock.patch("creme.disk_headroom.guard_build", return_value=None)
+        self.disk = disk.start()
+        self.addCleanup(disk.stop)
         (self.root / "codex").mkdir(mode=0o700)
         recipes = {"version": 1, "repositories": {"blanc": str(self.root / "blanc"), "jaune": str(self.root / "jaune")},
                    "operations": {"gate": {"profile": "blanc", "memory_gib": 4, "modes": {
@@ -90,11 +93,19 @@ class ContainedMemoryTest(unittest.TestCase):
         finally:
             os.close(descriptor)
 
+    def test_disk_stop_refuses_workflow_before_spawning(self):
+        self.disk.return_value = "disk headroom LOW"
+        with mock.patch.object(subprocess, "Popen") as spawn, contextlib.redirect_stderr(io.StringIO()):
+            result = self.ns["workflow_run_command"](["fixture"], self.root, {}, 99, "owner", "goal")
+        spawn.assert_not_called()
+        self.assertEqual(result["exit_code"], 75)
+        self.assertTrue(result["cleanup_proved"])
+
     def test_exited_leader_keeps_group_watched_and_surviving_children_are_cleaned(self):
         proc = mock.Mock(pid=12345)
         proc.wait.return_value = proc.poll.return_value = 0
         watchdog = mock.Mock(retracted=False, cleanup_proved=True,
-                             events=[], min_available_gib=None)
+                             events=[], min_available_gib=None, disk_stop=None)
         cleanup_order = []
         watchdog.stop.side_effect = lambda: cleanup_order.append("watchdog-stop")
         def cleanup(group, timeout):
@@ -120,7 +131,7 @@ class ContainedMemoryTest(unittest.TestCase):
         for group_cleanup, watchdog_cleanup in [(False, True), (True, False)]:
             with self.subTest(group_cleanup=group_cleanup, watchdog_cleanup=watchdog_cleanup):
                 watchdog = mock.Mock(retracted=False, cleanup_proved=True,
-                                     events=[], min_available_gib=None)
+                                     events=[], min_available_gib=None, disk_stop=None)
                 watchdog.stop.side_effect = lambda: setattr(watchdog, "cleanup_proved", watchdog_cleanup)
                 with mock.patch.object(subprocess, "Popen", return_value=proc), mock.patch.object(build_ownership, "Watchdog", return_value=watchdog), mock.patch.object(build_ownership, "_process_group_alive", return_value=True), mock.patch.object(build_ownership, "_terminate_process_group", return_value=group_cleanup), mock.patch.dict(self.ns, {"workflow_peak_gib": lambda: None}):
                     result = self.ns["workflow_run_command"](["fixture"], self.root, {}, 99, "owner", "goal")

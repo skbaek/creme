@@ -125,6 +125,12 @@ trim such coverage where you find it; see
 
 ## Host coordination
 
+On WSL, start the master disk watcher and check `python3 -m creme disk status`
+at entry and before bulk writes. A `LOW`, `UNKNOWN`, or latched `STOPPED` result
+pauses disk-writing work. Tell the user the binding volume and free space.
+Read [WSL disk protection](docs/guides/wsl-disk.md) when responding to disk
+pressure or working with large copies, captures, or worktree caches.
+
 Every memory-heavy Lean unit is admitted by the host semaphore
 (`~/creme/.semaphore/semaphore`, the canonical launcher even from a worktree);
 the owned-build wrapper does this for builds. The rules — `adaptive-acquire`,
@@ -165,6 +171,13 @@ owned paths, and commit coherent green checkpoints. Never rewrite history or
 force-push. Merging to or pushing a default branch belongs to the master; a
 worker returns local commits. Publication surfaces and licenses remain user
 decisions.
+
+At each worker integration, wind down the unit, preserve its owed evidence,
+and remove its verified-clean worktree once the exact commit is reachable
+from the durable integration ref. Preserve worktrees with unpublished changes,
+unclassified ignored files, live consumers or an explicit retention need.
+Dispose of registered regenerable capture bulk once its last consumer and
+required evidence have been accounted for. This is part of closing the unit.
 
 Completion means every mandatory goal condition maps to inspectable evidence
 on the exact candidate. Update the state brief at green boundaries and write a

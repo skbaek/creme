@@ -76,7 +76,10 @@ over all paths. `cache-copy --execute` refuses a copy whose full source size
 would leave the binding path below the floor (preview reports the projection
 without refusing). An owned `lake-build` refuses before admission when the
 verdict is `LOW` or `UNKNOWN`; `--probe` is exempt because it writes nothing.
-`doctor` reports every path as `disk headroom: OK|WARN|FAIL`.
+`doctor` reports every path as `disk headroom: OK|WARN|FAIL`. On WSL, an empty
+`host_mounts` is `UNKNOWN`. A low or unavailable backing-volume reading latches
+a stop for the managed write paths. Read [WSL disk protection](guides/wsl-disk.md)
+for monitoring, acknowledgement, and storage lifecycle.
 
 On WSL2, `/` reports the distro's virtual disk, while the ext4 VHDX grows
 inside a Windows drive. Set `host_mounts` to the `/mnt/<drive>` of the drive

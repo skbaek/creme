@@ -174,7 +174,8 @@ class WorkflowRecoveryTest(unittest.TestCase):
                 "workflow_worktree": lambda *args: self.repo,
             }), mock.patch.object(Path, "read_text", read_text), mock.patch.object(
                 self.ns["subprocess"], "run", side_effect=runner,
-            ), contextlib.redirect_stdout(io.StringIO()):
+            ), mock.patch("creme.disk_headroom.guard_build", return_value=None), \
+                    contextlib.redirect_stdout(io.StringIO()):
                 return self.ns["workflow_service"](
                     self.args, self.ns["workflow_parse"](self.args),
                 )

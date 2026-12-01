@@ -3524,6 +3524,7 @@ class Watchdog(threading.Thread):
         *,
         floor_gib: float = semaphore.ADMISSION_FLOOR_GIB,
         probe: Optional[Callable[[], Any]] = None,
+        disk_probe: Optional[Callable[[], Optional[str]]] = None,
         reclaim: Optional[Callable[[str], str]] = None,
         order: Optional[Callable[[], list[dict[str, Any]]]] = None,
         terminate: Optional[Callable[[subprocess.Popen[str]], bool]] = None,
@@ -3539,6 +3540,7 @@ class Watchdog(threading.Thread):
         self.proc = proc
         self.floor_gib = float(floor_gib)
         self.probe = probe or (lambda: get_adapter().memory_headroom())
+        self.disk_probe = disk_probe
         self.reclaim = reclaim or _reclaim_idle_workers
         self.order = order or semaphore.retraction_order
         # Under critical pressure a stuck process must not consume the normal
@@ -3553,6 +3555,7 @@ class Watchdog(threading.Thread):
         self.stop_event = threading.Event()
         self.events: list[str] = []
         self.retracted = False
+        self.disk_stop: Optional[str] = None
         self.cleanup_proved = True
         self.min_available_gib: Optional[float] = None
         self._episode: Optional[float] = None
@@ -3587,9 +3590,21 @@ class Watchdog(threading.Thread):
         poll = getattr(self.proc, "poll", None)
         if callable(poll) and poll() is not None:
             return False  # the build already exited: there is nothing to retract
+        if self.disk_probe is not None:
+            try:
+                self.disk_stop = self.disk_probe()
+            except Exception as exc:
+                self.disk_stop = f"disk headroom UNKNOWN: {exc}"
+            if self.disk_stop:
+                self.events.append(f"disk stop: {self.disk_stop}")
+                self.retracted = True
+                self.cleanup_proved = self.terminate(self.proc)
+                return True
         try:
             sample = self.probe()
         except Exception:
+            return False
+        if sample is None:
             return False
         _free, available, _total = semaphore._headroom_values(sample, None)
         if available is not None:
@@ -3672,6 +3687,74 @@ class WatchdogConfig:
     interval: float = WATCHDOG_INTERVAL_SECONDS
     grace: float = WATCHDOG_GRACE_SECONDS
     step: float = WATCHDOG_STEP_SECONDS
+
+
+@dataclass(frozen=True)
+class DiskCommandResult:
+    exit_code: int
+    cleanup_proved: bool = True
+
+
+def run_disk_watched(
+    command: list[str], *, root: Path, timeout: Optional[float] = None,
+    cwd: Optional[Path] = None, output: Optional[TextIO] = None, needed_bytes: int = 0,
+) -> DiskCommandResult:
+    """Run an approved disk-writing command in its own watched process group."""
+    from .disk_headroom import guard_build
+
+    def check() -> Optional[str]:
+        return guard_build(root)
+
+    reason = guard_build(root, needed_bytes=needed_bytes) if needed_bytes else check()
+    if reason:
+        print(f"DISK STOP: {reason}", file=sys.stderr, flush=True)
+        return DiskCommandResult(GUARD_REFUSAL_EXIT)
+    try:
+        proc = subprocess.Popen(
+            command, cwd=cwd, start_new_session=True, text=True,
+            stdout=subprocess.PIPE if output is not None else None,
+            stderr=subprocess.STDOUT if output is not None else None,
+        )
+    except OSError as exc:
+        print(f"could not launch {command[0]}: {exc}", file=sys.stderr)
+        return DiskCommandResult(2)
+    guard = Watchdog("disk-command", proc, disk_probe=check, probe=lambda: None)
+    guard.start()
+    previous_handlers = {}
+
+    def interrupted(signum: int, _frame: Any) -> None:
+        raise InterruptedError(signum)
+
+    if threading.current_thread() is threading.main_thread():
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            previous_handlers[signum] = signal.signal(signum, interrupted)
+    try:
+        if output is None:
+            code = proc.wait(timeout=timeout)
+        else:
+            captured, _ = proc.communicate(timeout=timeout)
+            print(captured, end="", file=output)
+            code = proc.returncode
+    except KeyboardInterrupt:
+        code = 130
+    except InterruptedError as exc:
+        code = 128 + int(exc.args[0])
+    except subprocess.TimeoutExpired:
+        print("disk-writing command timed out", file=sys.stderr, flush=True)
+        code = 124
+    finally:
+        guard.stop()
+        if _process_group_alive(proc.pid) is not False:
+            guard.cleanup_proved = _terminate_process_group(proc) and guard.cleanup_proved
+        for signum, previous in previous_handlers.items():
+            signal.signal(signum, previous)
+    reason = guard.disk_stop or check()
+    if reason:
+        print(f"DISK STOP: {reason}", file=sys.stderr, flush=True)
+    if not guard.cleanup_proved:
+        print("could not verify that the owned process group exited", file=sys.stderr)
+        return DiskCommandResult(2, cleanup_proved=False)
+    return DiskCommandResult(RETRACTED_EXIT if reason else 128 - code if code < 0 else code)
 
 
 # Refusals the walk answers: the whole closure does not fit now (LIGHT_ONLY)
@@ -4363,9 +4446,8 @@ def run_lake_build(
             }, sort_keys=True), file=output)
             return 2
     if not probe:
-        # Pre-admission only: a build that would write into a nearly full host
-        # drive is refused before any hold or Lake start; memory admission is
-        # unchanged.  A probe elaborates and writes nothing, so it is exempt.
+        # A probe writes no build output. Check writes before admission and
+        # again after any queue, just before launching the process.
         from . import disk_headroom
         blocked = disk_headroom.guard_build()
         if blocked:
@@ -4611,21 +4693,29 @@ def run_lake_build(
         return 2
     dependency_rev: Optional[str] = None
     if census:
-        update = subprocess.run(
-            [str(real_lake), "update", str(dependency)],
-            cwd=worktree, text=True, capture_output=True, check=False,
-        )
-        print(update.stdout, end="", file=output)
-        print(update.stderr, end="", file=output)
+        command = [str(real_lake), "update", str(dependency)]
+        if disk_headroom.is_wsl():
+            update = run_disk_watched(command, root=semaphore.canonical_creme_root(),
+                                      cwd=worktree, output=output)
+            if not update.cleanup_proved:
+                print(json.dumps({"status": "HOLD_PRESERVED", "detail": "dependency update cleanup is unverified"}),
+                      file=output)
+                return update.exit_code
+            update_exit = update.exit_code
+        else:
+            update = subprocess.run(command, cwd=worktree, text=True, capture_output=True, check=False)
+            print(update.stdout, end="", file=output)
+            print(update.stderr, end="", file=output)
+            update_exit = update.returncode
         dependency_rev, dependency_detail = _dependency_revision(worktree, str(dependency))
-        if update.returncode != 0 or dependency_rev is None:
+        if update_exit != 0 or dependency_rev is None:
             release_hold()
             print(json.dumps({
                 "status": "REFUSED",
                 "detail": f"dependency census aborted before building: {dependency_detail}",
-                "exit": update.returncode,
+                "exit": update_exit,
             }, sort_keys=True), file=output)
-            return update.returncode or 2
+            return update_exit or 2
         digests = worktree_digests(worktree)
 
     if not census and input_identity is not None:
@@ -4643,6 +4733,14 @@ def run_lake_build(
             }, sort_keys=True), file=output)
             return 2 if released else GUARD_REFUSAL_EXIT
         digests = launch_digests
+
+    blocked = disk_headroom.guard_build()
+    if blocked:
+        released, release_detail = release_hold()
+        print(json.dumps({
+            "status": "REFUSED", "detail": blocked, "release": release_detail,
+        }, sort_keys=True), file=output)
+        return GUARD_REFUSAL_EXIT if released else 2
 
     try:
         priority_launcher = guard_bin() / "nice"
@@ -4697,14 +4795,16 @@ def run_lake_build(
             renewer = RenewalThread(goal, proc)
             renewer.watched = watchdog
             renewer.start()
-            if watchdog:
-                config = watch or WatchdogConfig()
-                guard = Watchdog(
-                    goal, proc, floor_gib=config.floor_gib, probe=config.probe,
-                    reclaim=config.reclaim, order=config.order, interval=config.interval,
-                    grace=config.grace, step=config.step,
-                )
-                guard.start()
+        config = watch or WatchdogConfig()
+        memory_watch = watchdog and not fresh
+        guard = Watchdog(
+            goal, proc, floor_gib=config.floor_gib,
+            probe=config.probe if memory_watch else lambda: None,
+            disk_probe=disk_headroom.guard_build,
+            reclaim=config.reclaim, order=config.order, interval=config.interval,
+            grace=config.grace, step=config.step,
+        )
+        guard.start()
         assert proc.stdout is not None
         for line in proc.stdout:
             lines.append(line)
@@ -4724,7 +4824,9 @@ def run_lake_build(
             # recording it before judging the exit.
             guard.stop()
         if guard is not None and guard.retracted:
-            exit_code = RETRACTED_EXIT
+            # The walk can retry a memory retraction. A disk stop ends the
+            # walk immediately and waits for review of the durable latch.
+            exit_code = GUARD_REFUSAL_EXIT if guard.disk_stop else RETRACTED_EXIT
             cleanup_proved = guard.cleanup_proved
         elif renewer is not None and renewer.refused:
             exit_code = exit_code or 2
@@ -4779,7 +4881,8 @@ def run_lake_build(
         if sampler and getattr(sampler, "module_peak_mib", None) else {}
     )
     in_flight: list[str] = []
-    if retracted:
+    disk_stopped = guard is not None and guard.disk_stop is not None
+    if retracted and not disk_stopped:
         # The modules Lake was elaborating when the watchdog stopped it: their
         # partial peaks floor them next time, as a failed attempt's would.
         in_flight = sorted(module for module in sampled_peaks if module not in rebuilt)
@@ -4796,7 +4899,9 @@ def run_lake_build(
     }
     peak_mib = round(sampler.peak_rss_mib, 1) if sampler and sampler.samples else None
     hint = repeat_failure(worktree, targets, settings()) if exit_code == 1 else None
-    if retracted:
+    if disk_stopped:
+        hint = f"DISK STOP: {guard.disk_stop}; inspect with `creme disk status` before resuming"
+    elif retracted:
         observed = f"{peak_mib / 1024.0:.2f} GiB" if peak_mib is not None else "unsampled"
         hint = (
             f"RETRACTED: the watchdog stopped this build under memory pressure "

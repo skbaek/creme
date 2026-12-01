@@ -1213,6 +1213,7 @@ class _Harness:
             patch("creme.build_ownership.Watchdog", _QuietWatchdog),
             # The real disk guard measures the real host drive; these builds are fakes.
             patch("creme.disk_headroom.guard_build", return_value=None),
+            patch("creme.disk_headroom.is_wsl", return_value=False),
             patch("creme.build_ownership._process_group_alive", return_value=False),
             patch("creme.build_ownership._module_hashes", return_value={}),
             patch("creme.build_ownership._parse_build_output",
@@ -1232,6 +1233,7 @@ class _Harness:
 class _QuietWatchdog:
     def __init__(self, *_args, **_kwargs):
         self.retracted = False
+        self.disk_stop = None
         self.cleanup_proved = True
         self.min_available_gib = None
         self.events: list[str] = []

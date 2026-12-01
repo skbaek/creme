@@ -1,0 +1,12 @@
+[Unit]
+Description=Creme backing-volume disk stop monitor
+
+[Service]
+Type=simple
+ExecStart=%h/creme/scripts/creme disk watch
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

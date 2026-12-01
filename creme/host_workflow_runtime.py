@@ -349,6 +349,14 @@ def workflow_run_command(command, repo, environment, descriptor, owner, goal):
     # pins. The parent's group stays watched even if its leader exits first.
     sys.path.insert(0, str(CREME_ROOT))
     from creme.build_ownership import Watchdog, RETRACTED_EXIT, _process_group_alive, _terminate_process_group, _reclaim_idle_workers
+    from creme.disk_headroom import guard_build
+
+    blocked = guard_build(CREME_ROOT)
+    if blocked:
+        print(f"DISK STOP: {blocked}", file=sys.stderr, flush=True)
+        return {"exit_code": RETRACTED_EXIT, "command_exit_code": None,
+                "retracted": True, "cleanup_proved": True,
+                "watchdog_events": [blocked], "evidence_status": "RETRACTED"}
 
     proc = subprocess.Popen(command, cwd=repo, env=environment,
                             pass_fds=(descriptor,), start_new_session=True)
@@ -358,6 +366,7 @@ def workflow_run_command(command, repo, environment, descriptor, owner, goal):
             return proc.poll() if _process_group_alive(proc.pid) is False else None
     watchdog = Watchdog(
         owner, Group(), reclaim=lambda _owner: _reclaim_idle_workers(goal),
+        disk_probe=lambda: guard_build(CREME_ROOT),
         # Exclusive workflow admission owns the command as one unit. Nested
         # gate/build holds do not delay retraction of their containing group.
         order=lambda: [{"label": owner}],
@@ -376,6 +385,8 @@ def workflow_run_command(command, repo, environment, descriptor, owner, goal):
         # control-group cleanup still guard recovery after a lost supervisor.
         watchdog.stop()
     cleanup = cleanup and watchdog.cleanup_proved
+    if watchdog.disk_stop:
+        print(f"DISK STOP: {watchdog.disk_stop}", file=sys.stderr, flush=True)
     return {
         "exit_code": RETRACTED_EXIT if watchdog.retracted else command_exit,
         "command_exit_code": command_exit,

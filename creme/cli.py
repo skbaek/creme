@@ -7,6 +7,7 @@ import math
 import os
 import stat
 import sys
+import time
 import tempfile
 from pathlib import Path
 from typing import Any, Optional
@@ -678,10 +679,16 @@ def cmd_master_start(arguments: argparse.Namespace) -> int:
     ) as exc:
         _json({"status": "unavailable", "detail": str(exc)})
         return 2
-    if result["status"] == "master" and arguments.client == "claude":
-        result["claude_telemetry"] = _master_telemetry(start=True)
     if result["status"] == "master":
-        result["attribution"] = _attribution_start(location, arguments)
+        disk = disk_headroom.current(semaphore.canonical_creme_root(ROOT), latch=True)
+        disk["alert"] = disk_headroom.alert_level(disk)
+        result["disk"] = disk
+        if disk["verdict"] == disk_headroom.OK:
+            if arguments.client == "claude":
+                result["claude_telemetry"] = _master_telemetry(start=True)
+            result["attribution"] = _attribution_start(location, arguments)
+        else:
+            result["attribution"] = {"status": "deferred", "detail": "disk stop"}
     _json(result)
     return 0 if result["status"] in {"master", "reader", "takeover-required"} else 2
 
@@ -1696,6 +1703,48 @@ def cmd_tempdir(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_disk(arguments: argparse.Namespace) -> int:
+    root = semaphore.canonical_creme_root(ROOT)
+    if arguments.disk_action == "inventory":
+        try:
+            _json({"status": "OK", **disk_headroom.inventory(root)})
+            return 0
+        except OSError as exc:
+            _json({"status": "UNKNOWN", "detail": str(exc)})
+            return 2
+    if arguments.disk_action == "acknowledge":
+        result = disk_headroom.acknowledge(root)
+        _json(result)
+        return 0 if result["verdict"] == disk_headroom.OK else 2
+    if arguments.disk_action == "run":
+        command = list(arguments.command)
+        if command and command[0] == "--":
+            command.pop(0)
+        if not command:
+            print("creme disk run requires a command after --", file=sys.stderr)
+            return 2
+        from .build_ownership import run_disk_watched
+        return run_disk_watched(
+            command, root=root, needed_bytes=arguments.write_gib * disk_headroom.GIB,
+        ).exit_code
+    if arguments.disk_action == "watch" and not arguments.once:
+        previous = None
+        try:
+            while True:
+                reading = disk_headroom.current(root, latch=True)
+                reading["alert"] = disk_headroom.alert_level(reading)
+                if reading["alert"] != previous:
+                    print(json.dumps(reading, sort_keys=True), flush=True)
+                    previous = reading["alert"]
+                time.sleep(disk_headroom.POLL_SECONDS)
+        except KeyboardInterrupt:
+            return 130
+    reading = disk_headroom.current(root, latch=arguments.disk_action == "watch")
+    reading["alert"] = disk_headroom.alert_level(reading)
+    _json(reading)
+    return 0 if reading["verdict"] == disk_headroom.OK else 2
+
+
 def cmd_cache_copy(arguments: argparse.Namespace) -> int:
     adapter = get_adapter()
     source = Path(arguments.source).expanduser().resolve()
@@ -1705,10 +1754,12 @@ def cmd_cache_copy(arguments: argparse.Namespace) -> int:
     disk = None
     if source.is_dir():
         try:
-            disk = disk_headroom.assess(
-                disk_headroom.headroom(semaphore.canonical_creme_root(ROOT)),
-                disk_headroom.tree_bytes(source),
-            )
+            root = semaphore.canonical_creme_root(ROOT)
+            reading = disk_headroom.current(root, latch=arguments.execute)
+            needed = 0
+            if not arguments.execute or reading["verdict"] == disk_headroom.OK:
+                needed = disk_headroom.tree_bytes(source)
+            disk = disk_headroom.assess(reading, needed)
         except OSError as exc:
             disk = {"allowed": False, "detail": f"disk headroom cannot size the source: {exc}"}
     if arguments.execute and disk is not None and not disk["allowed"]:
@@ -2141,6 +2192,11 @@ def cmd_lean_mcp(arguments: argparse.Namespace) -> int:
     if command[0] != "uvx":
         _json({"status": "REFUSED", "detail": "the guarded MCP launcher requires the reviewed uvx runner"})
         return 2
+    if disk_headroom.is_wsl():
+        blocked = disk_headroom.guard_build()
+        if blocked:
+            print(f"DISK STOP: {blocked}", file=sys.stderr, flush=True)
+            return 2
     try:
         runner = trusted_uvx()
         env = guarded_mcp_env()
@@ -2150,6 +2206,8 @@ def cmd_lean_mcp(arguments: argparse.Namespace) -> int:
     command[0] = str(runner)
     # A child rather than an exec: the launcher stays to watch the file
     # workers the server starts (lsp_watchdog), on the same stdio.
+    if disk_headroom.is_wsl():
+        return lsp_watchdog.supervise(command, env, disk_check=disk_headroom.guard_build)
     return lsp_watchdog.supervise(command, env)
 
 
@@ -2856,6 +2914,22 @@ def parser() -> argparse.ArgumentParser:
     copy.add_argument("destination")
     copy.add_argument("--execute", action="store_true")
     copy.set_defaults(func=cmd_cache_copy)
+
+    disk = commands.add_parser("disk", help="check, watch or enforce the disk stop")
+    disk_actions = disk.add_subparsers(dest="disk_action", required=True)
+    for action, description in (
+        ("status", "report current space and any latched stop"),
+        ("inventory", "show allocated space in managed work and runtime directories"),
+        ("acknowledge", "clear a stop after reviewing a healthy measurement"),
+    ):
+        disk_actions.add_parser(action, help=description).set_defaults(func=cmd_disk)
+    disk_watch = disk_actions.add_parser("watch", help="latch and report a disk stop")
+    disk_watch.add_argument("--once", action="store_true")
+    disk_watch.set_defaults(func=cmd_disk)
+    disk_run = disk_actions.add_parser("run", help="watch a disk-writing command and stop its process group on low space")
+    disk_run.add_argument("--write-gib", type=_positive, default=0, help="conservative planned write size")
+    disk_run.add_argument("command", nargs=argparse.REMAINDER)
+    disk_run.set_defaults(func=cmd_disk)
 
     reclaim = commands.add_parser("reclaim", help="ownership-verifying Lean-server reclamation")
     reclaim.add_argument("--dry-run", action="store_true")

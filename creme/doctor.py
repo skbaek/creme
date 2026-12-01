@@ -604,6 +604,9 @@ def check_disk_headroom(creme_root: Path, profile_path: Path) -> list[Check]:
     reading = disk_headroom.headroom(creme_root, profile_path)
     detail = disk_headroom.describe(reading)
     if reading["verdict"] == disk_headroom.OK:
+        stopped = disk_headroom.read_stop(creme_root)
+        if stopped:
+            return [Check("disk headroom", STATUS_FAIL, f"{detail}; disk stop remains latched: {stopped}")]
         if not reading["host_mounts"]:
             return [Check(
                 "disk headroom", STATUS_WARN,
@@ -611,8 +614,8 @@ def check_disk_headroom(creme_root: Path, profile_path: Path) -> list[Check]:
             )]
         return [Check("disk headroom", STATUS_OK, detail)]
     if reading["verdict"] == disk_headroom.LOW:
-        return [Check("disk headroom", STATUS_FAIL, f"{detail}; owned builds and cache copies are refused")]
-    return [Check("disk headroom", STATUS_FAIL, f"{reading['detail']}; owned builds and cache copies are refused")]
+        return [Check("disk headroom", STATUS_FAIL, f"{detail}; disk-writing work is paused")]
+    return [Check("disk headroom", STATUS_FAIL, f"{reading['detail']}; disk-writing work is paused")]
 
 
 def check_host_name(profile: Optional[dict[str, Any]], status: str) -> list[Check]:

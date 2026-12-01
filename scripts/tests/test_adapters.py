@@ -443,11 +443,34 @@ n{other}
                 return subprocess.CompletedProcess(argv, 1)
 
             run.side_effect = fail_after_partial
-            result = LinuxAdapter().copy_cache(source, destination, True)
+            with mock.patch("creme.disk_headroom.is_wsl", return_value=False):
+                result = LinuxAdapter().copy_cache(source, destination, True)
             self.assertEqual(result.status, "OK")
             self.assertEqual(result.data["method"], "copytree")
             self.assertEqual((destination / "complete").read_text(), "yes")
             self.assertEqual(sorted(path.name for path in Path(tmp).iterdir()), ["dst", "src"])
+
+    def test_wsl_interrupted_copy_removes_only_stage_and_has_no_unwatched_fallback(self):
+        from creme.build_ownership import DiskCommandResult
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "src"
+            destination = Path(tmp) / "dst"
+            source.mkdir()
+            kept = source / "kept"
+            kept.touch()
+
+            def stopped(command, **_kwargs):
+                Path(command[-1]).mkdir()
+                (Path(command[-1]) / "partial").touch()
+                return DiskCommandResult(75)
+
+            with mock.patch("creme.disk_headroom.is_wsl", return_value=True), \
+                    mock.patch("creme.build_ownership.run_disk_watched", side_effect=stopped):
+                result = LinuxAdapter().copy_cache(source, destination, True)
+            self.assertEqual(result.status, "ERROR")
+            self.assertTrue(kept.exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [source])
 
     @mock.patch("creme.adapters.base.shutil.copytree")
     @mock.patch("creme.adapters.darwin.DarwinAdapter._run")

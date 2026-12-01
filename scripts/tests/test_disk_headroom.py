@@ -4,7 +4,9 @@ import argparse
 import io
 import json
 import os
+import sys
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -139,11 +141,64 @@ class DiskReaderTest(unittest.TestCase):
 
     def test_missing_profile_uses_defaults_for_root_only(self):
         self.profile.unlink()
-        with patch("creme.disk_headroom.os.statvfs", side_effect=statvfs_for({str(self.root): 300.0})):
+        with patch("creme.disk_headroom.is_wsl", return_value=False), \
+                patch("creme.disk_headroom.os.statvfs", side_effect=statvfs_for({str(self.root): 300.0})):
             reading = disk_headroom.headroom(self.root, self.profile)
         self.assertEqual(reading["verdict"], disk_headroom.OK)
         self.assertEqual(reading["host_mounts"], [])
         self.assertEqual(reading["floor_gib"], 50)
+
+    def test_wsl_without_backing_volume_fails_closed(self):
+        self.profile.unlink()
+        with patch("creme.disk_headroom.is_wsl", return_value=True):
+            reading = disk_headroom.headroom(self.root, self.profile)
+        self.assertEqual(reading["verdict"], disk_headroom.UNKNOWN)
+        self.assertIn("disk.host_mounts", reading["detail"])
+
+    def test_unrounded_bytes_bind_at_the_floor(self):
+        reading = self.read({str(self.root): 120, "/mnt/d": 49.999})
+        self.assertEqual(reading["free_gib"], 50)
+        self.assertEqual(reading["verdict"], disk_headroom.LOW)
+
+    def test_blocked_wsl_mount_returns_unknown_and_does_not_spawn_again(self):
+        release = threading.Event()
+
+        def statvfs(path):
+            if path == "/mnt/d":
+                release.wait()
+            return SimpleNamespace(f_bavail=100 * GIB // 4096, f_frsize=4096)
+
+        with patch("creme.disk_headroom.is_wsl", return_value=True), \
+                patch("creme.disk_headroom.MOUNT_TIMEOUT_SECONDS", 0.01), \
+                patch("creme.disk_headroom.os.path.ismount", return_value=True), \
+                patch("creme.disk_headroom.os.statvfs", side_effect=statvfs) as probe:
+            try:
+                for _ in range(2):
+                    reading = disk_headroom.headroom(self.root, self.profile)
+                    self.assertEqual(reading["verdict"], disk_headroom.UNKNOWN)
+                    self.assertIn("timed out", reading["detail"])
+                self.assertEqual(sum(call.args[0] == "/mnt/d" for call in probe.call_args_list), 1)
+            finally:
+                release.set()
+                with patch("creme.disk_headroom.MOUNT_TIMEOUT_SECONDS", 1):
+                    self.assertEqual(disk_headroom.headroom(self.root, self.profile)["verdict"], disk_headroom.OK)
+
+    def test_warning_reserve_is_reported_without_refusing(self):
+        reading = self.read({str(self.root): 120, "/mnt/d": 56})
+        self.assertEqual(disk_headroom.alert_level(reading), "WARNING")
+        self.assertTrue(disk_headroom.assess(reading)["allowed"])
+
+    def test_stop_survives_recovery_until_acknowledgement(self):
+        (self.root / ".creme").mkdir()
+        low = self.read({str(self.root): 120, "/mnt/d": 35})
+        high = self.read({str(self.root): 120, "/mnt/d": 70})
+        with patch("creme.disk_headroom.headroom", return_value=low):
+            self.assertEqual(disk_headroom.current(self.root, latch=True)["verdict"], disk_headroom.LOW)
+            self.assertEqual(disk_headroom.acknowledge(self.root)["verdict"], disk_headroom.LOW)
+        with patch("creme.disk_headroom.headroom", return_value=high):
+            self.assertEqual(disk_headroom.current(self.root)["verdict"], disk_headroom.STOPPED)
+            self.assertEqual(disk_headroom.acknowledge(self.root)["verdict"], disk_headroom.OK)
+            self.assertEqual(disk_headroom.current(self.root)["verdict"], disk_headroom.OK)
 
     def test_assess_projects_copy_and_never_allows_unknown(self):
         ok = {"verdict": "OK", "free_gib": 120.0, "binding_path": "/mnt/d", "per_path": {},
@@ -182,7 +237,10 @@ class CacheCopyGuardTest(unittest.TestCase):
                    "host_mounts": ["/mnt/d"], "profile": "VALID", "creme_root": "/x"}
         args = argparse.Namespace(source=str(self.source), destination=str(self.destination), execute=execute)
         output = io.StringIO()
-        with patch("creme.disk_headroom.headroom", return_value=reading), redirect_stdout(output):
+        with patch("creme.disk_headroom.headroom", return_value=reading), \
+                patch("creme.disk_headroom.is_wsl", return_value=False), \
+                patch("creme.semaphore.canonical_creme_root", return_value=self.source.parent), \
+                redirect_stdout(output):
             code = cli.cmd_cache_copy(args)
         return code, json.loads(output.getvalue())
 
@@ -217,7 +275,9 @@ class LakeBuildGuardTest(unittest.TestCase):
     def run_build(self, reading, probe=False):
         output = io.StringIO()
         resolve = Mock(side_effect=RuntimeError("toolchain reached"))
-        with patch("creme.disk_headroom.headroom", return_value=reading), \
+        with tempfile.TemporaryDirectory() as temp, \
+                patch("creme.semaphore.canonical_creme_root", return_value=Path(temp)), \
+                patch("creme.disk_headroom.headroom", return_value=reading), \
                 patch("creme.build_ownership._worktree_identity", return_value=(Path.cwd(), "g")), \
                 patch("creme.build_ownership.resolve_toolchain", resolve):
             code = owned.run_lake_build("g", ["T"], probe=probe, contention="sensitive", memory_gib=2, stdout=output)
@@ -260,7 +320,8 @@ class DoctorDiskRowTest(unittest.TestCase):
                 "creme_root": "/home/agent/creme"}
 
     def row(self, reading):
-        with patch("creme.disk_headroom.headroom", return_value=reading):
+        with patch("creme.disk_headroom.headroom", return_value=reading), \
+                patch("creme.disk_headroom.read_stop", return_value=None):
             (check,) = check_disk_headroom(Path("/home/agent/creme"), Path("/nonexistent/profile.json"))
         return check
 
@@ -281,6 +342,30 @@ class DoctorDiskRowTest(unittest.TestCase):
     def test_unknown_fails(self):
         check = self.row(self.reading("UNKNOWN", detail="/mnt/d: not mounted"))
         self.assertEqual(check.status, STATUS_FAIL)
+
+
+class LiveDiskStopTest(unittest.TestCase):
+    def test_owned_process_is_retracted_when_backing_space_falls(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            marker = root / "started"
+            finished = root / "finished"
+            command = [sys.executable, "-c",
+                       "import pathlib,sys,time; pathlib.Path(sys.argv[1]).touch(); time.sleep(2); pathlib.Path(sys.argv[2]).touch()",
+                       str(marker), str(finished)]
+
+            def live_probe(_root):
+                return "simulated backing-volume LOW" if marker.exists() else None
+
+            with patch("creme.disk_headroom.guard_build", side_effect=live_probe):
+                result = owned.run_disk_watched(command, root=root)
+            self.assertEqual(result.exit_code, owned.RETRACTED_EXIT)
+            self.assertTrue(result.cleanup_proved)
+            self.assertTrue(marker.exists())
+            self.assertFalse(finished.exists())
+            with patch("creme.disk_headroom.guard_build", return_value=None):
+                self.assertEqual(owned.run_disk_watched(command, root=root).exit_code, 0)
+            self.assertTrue(finished.exists())
 
 
 if __name__ == "__main__":

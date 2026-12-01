@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
-from .base import CapabilityResult
+from .base import CapabilityResult, CopyCleanupUnproved
 from .native import NativeAdapter
 from ..reclaim import (
     Process,
@@ -239,15 +239,24 @@ class LinuxAdapter(NativeAdapter):
         )
 
     def copy_cache(self, source: Path, destination: Path, execute: bool) -> CapabilityResult:
+        from .. import disk_headroom, semaphore
+
+        wsl = disk_headroom.is_wsl()
         cp = shutil.which("cp")
         def reflink(staged: Path) -> bool:
             if not cp:
                 return False
+            command = [cp, "--reflink=auto", "-a", str(source), str(staged)]
+            if wsl:
+                from ..build_ownership import run_disk_watched
+
+                result = run_disk_watched(command, root=semaphore.canonical_creme_root(),
+                                          timeout=1800)
+                if not result.cleanup_proved:
+                    raise CopyCleanupUnproved("copy writer cleanup is unverified; staged files were retained")
+                return result.exit_code == 0
             try:
-                result = subprocess.run(
-                    [cp, "--reflink=auto", "-a", str(source), str(staged)],
-                    capture_output=True, text=True, timeout=1800,
-                )
+                result = subprocess.run(command, capture_output=True, text=True, timeout=1800)
             except (OSError, subprocess.SubprocessError):
                 return False
             return result.returncode == 0
@@ -260,8 +269,9 @@ class LinuxAdapter(NativeAdapter):
             preview_detail="reflink-auto copy with portable fallback",
             success_method="reflink-auto",
             success_detail="Linux reflink-auto copy completed",
-            unavailable_detail="reflink copy unavailable",
+            unavailable_detail="guarded cache copy failed or stopped" if wsl else "reflink copy unavailable",
             optimized_copy=reflink,
+            allow_fallback=not wsl,
         )
 
     def reclaim(self, arguments: list[str]) -> CapabilityResult:

@@ -396,6 +396,7 @@ def supervise(
     aggregate_ceiling_gib: Optional[float] = None,
     popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
     watchdog: Callable[..., LspWorkerWatchdog] = LspWorkerWatchdog,
+    disk_check: Optional[Callable[[], Optional[str]]] = None,
 ) -> int:
     """Run the MCP server on this process's stdio, watching its file workers."""
     from .profile import load_lsp_worker_ceiling
@@ -404,7 +405,8 @@ def supervise(
     if aggregate_ceiling_gib is None:
         from .profile import load_lsp_aggregate_ceiling
         aggregate_ceiling_gib = load_lsp_aggregate_ceiling()
-    child = popen(command, env=env, executable=command[0])
+    child = popen(command, env=env, executable=command[0],
+                  **({"start_new_session": True} if disk_check is not None else {}))
 
     def forward(signum: int, _frame: Any) -> None:
         try:
@@ -415,10 +417,27 @@ def supervise(
     previous = {signum: signal.signal(signum, forward) for signum in _FORWARDED_SIGNALS}
     guard = watchdog(child.pid, ceiling, aggregate_ceiling_gib=aggregate_ceiling_gib)
     guard.start()
+    disk_guard = None
+    if disk_check is not None:
+        from .build_ownership import Watchdog, _process_group_alive, _terminate_process_group
+
+        disk_guard = Watchdog("lean-mcp", child, disk_probe=disk_check, probe=lambda: None)
+        disk_guard.start()
     try:
         code = child.wait()
     finally:
         guard.stop()
+        if disk_guard is not None:
+            disk_guard.stop()
+            if _process_group_alive(child.pid) is not False:
+                disk_guard.cleanup_proved = _terminate_process_group(child) and disk_guard.cleanup_proved
         for signum, handler in previous.items():
             signal.signal(signum, handler)
+    if disk_guard is not None:
+        if not disk_guard.cleanup_proved:
+            print("could not verify that the owned MCP process group exited", file=sys.stderr, flush=True)
+            return 2
+        if disk_guard.disk_stop:
+            print(f"DISK STOP: {disk_guard.disk_stop}", file=sys.stderr, flush=True)
+            return 75
     return 128 - code if code < 0 else code

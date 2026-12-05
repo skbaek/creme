@@ -2877,13 +2877,13 @@ def _client_family(command: str, pattern: Any) -> Optional[str]:
     if not matched:
         first = command.split(None, 1)[0] if command.strip() else ""
         matched = os.path.basename(first).lower()
-        if matched not in {"claude", "codex", "chatgpt", "antigravity", "muse"} and not matched.startswith("muse-bin-"):
+        if matched not in {"claude", "codex", "chatgpt", "antigravity", "agy", "muse"} and not matched.startswith("muse-bin-"):
             return None
     if "claude" in matched:
         return "claude"
     if "codex" in matched or "chatgpt" in matched:
         return "codex"
-    if "antigravity" in matched:
+    if "antigravity" in matched or os.path.basename(matched.strip().split()[0]) == "agy":
         return "antigravity"
     if "muse" in matched:
         return "muse"

@@ -101,6 +101,36 @@ class AdapterTest(unittest.TestCase):
                     "client muse pid 47896",
                 )
 
+    def test_client_patterns_recognize_agy_and_reject_lookalikes(self):
+        observed = (
+            "/home/agent/.local/bin/agy",
+            "/home/agent/.local/bin/agy --model gemini-4-neon",
+        )
+        lookalikes = (
+            "/usr/bin/shagy",
+            "/opt/agy/bin/python",
+            "/usr/local/bin/agyx",
+        )
+        for adapter in (DarwinAdapter(), LinuxAdapter()):
+            with self.subTest(system=adapter.system):
+                for command in observed:
+                    self.assertIsNotNone(adapter.client_pattern.search(command), command)
+                    self.assertEqual(
+                        semaphore._client_family(command, adapter.client_pattern),
+                        "antigravity",
+                        command,
+                    )
+                for command in lookalikes:
+                    self.assertIsNone(adapter.client_pattern.search(command), command)
+                    self.assertIsNone(
+                        semaphore._client_family(command, adapter.client_pattern),
+                        command,
+                    )
+                self.assertEqual(
+                    semaphore._client_family("agy", adapter.client_pattern),
+                    "antigravity",
+                )
+
     @mock.patch("creme.adapters.darwin.DarwinAdapter.memory_headroom")
     @mock.patch("creme.adapters.darwin.DarwinAdapter._run")
     def test_darwin_telemetry_attributes_muse_rss(self, run, headroom):

@@ -651,9 +651,11 @@ def claude_telemetry(directory: Path) -> dict[str, Any]:
                     raise CaptureError(f"{path.name}:{number}: malformed telemetry record") from exc
                 for attributes, moment, span in _otlp_records(body, signal):
                     where = f"{path.name}:{number}"
-                    if attributes.get("success") is False and \
-                            all(attributes.get(field) is None for field in CLAUDE_TELEMETRY_KEYS.values()):
+                    counts = [attributes.get(field) for field in CLAUDE_TELEMETRY_KEYS.values()]
+                    if attributes.get("success") is False and all(count is None for count in counts):
                         continue  # a failed attempt reporting no usage
+                    if None in counts and all(count in (None, 0) for count in counts):
+                        continue  # a request billed nothing, its zero counts partly left out
                     usage = {name: _count(attributes.get(field), f"{where} {field}")
                              for name, field in CLAUDE_TELEMETRY_KEYS.items()}
                     agent = attributes.get("agent_id")

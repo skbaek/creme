@@ -137,6 +137,16 @@ class TelemetryJoin(unittest.TestCase):
         with self.assertRaises(C.CaptureError):
             self.receipt(path)
 
+    def test_zero_usage_request_with_omitted_zero_counts_is_skipped_but_billed_one_refuses(self):
+        # Seen 2026-12-10: an auto-mode classifier span with input/output 0 and no cache_read_tokens.
+        path = self.agent("a1", complete_call("m1", 1, 40))
+        write_otel(self.otel, [otel_request("m1", 1, 40, agent="a1"),
+                               otel_request("z1", 2, 0, input_tokens=0, cache_read=None, cache_creation=0)])
+        self.assertTrue(self.receipt(path)["usage_complete"])
+        write_otel(self.otel, [otel_request("z2", 3, 7, input_tokens=0, cache_read=None, cache_creation=0)])
+        with self.assertRaises(C.CaptureError):
+            self.receipt(path)
+
     def test_master_window_charges_untranscribed_main_requests(self):
         master = self.root / "master.jsonl"
         rows = complete_call("m1", 10, 7, sidechain=False) + complete_call("m2", 40, 9, sidechain=False)

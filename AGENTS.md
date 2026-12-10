@@ -53,6 +53,11 @@ role. On the user's direction, follow
 [master entry](docs/guides/master.md#master-entry-master-or-reader) and say in
 the reply whether the session became the master or a reader.
 
+As master, use native subagents whenever you judge that delegation will help
+the authorized work. Choose which tasks to do yourself, which to delegate,
+and how many available workers to use. Holding the master lease authorizes
+these decisions in every client.
+
 The master owns goals, briefs, workers, regular Git operations (worktree
 creation and removal, fetching, branch merges and fast-forwards, goal/stack/comms
 pushes, and default-branch merges and pushes under the master merge protocol),

@@ -371,13 +371,11 @@ introduced and again after any change to the state layout.
 
 ## Workers
 
-The master coordinates; by default it does not elaborate. Proof work, builds,
-and anything that needs a goal hold go to workers, because they fill the one
-context that has to hold the whole picture. A small, clearly owned task that
-needs no hold — a doc edit, a record update, a short check — the master may do
-itself when briefing a worker would cost more than the task, weighed against
-the master model's price: a frontier-model master delegates even small work
-that a cheaper worker can do.
+The master chooses when to use native subagents. Proof work, builds and other
+tasks that need a goal hold are good candidates for delegation because the
+master also needs context for the whole goal. For a small task such as a
+record update or a short check, weigh the cost of briefing and verifying a
+worker against doing it directly.
 
 A worker is a subagent the master spawns inside its own session, through
 whichever delegation mechanism the client provides, with a brief, a per-goal

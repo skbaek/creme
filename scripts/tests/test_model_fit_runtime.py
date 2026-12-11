@@ -330,6 +330,17 @@ class RuntimeTest(unittest.TestCase):
             self.assertEqual((decision["release"], decision["actual"]), (release, option))
         self.assertFalse(E.check_capability("codex", "luna-reserve", "ultra", "luna-reserve-run")[0])
 
+    def test_terra_is_a_current_codex_family_through_max(self):
+        for effort in ("low", "medium", "high", "xhigh", "max"):
+            self.assertTrue(E.check_capability("codex", "terra", effort, "codex-subagent")[0])
+        option = "terra/max"
+        config = base_config(execution_client="codex", default=option, candidates=[
+            dict(option=option, release="gpt-6.1-terra", route="codex-subagent",
+                 recipe_version="review", prior_tokens=100)])
+        R.configure(self.store, "terra", config)
+        decision = self.prepare("terra-max", "terra")
+        self.assertEqual((decision["release"], decision["actual"]), ("gpt-6.1-terra", option))
+
     def candidate(self, config, option=LOW):
         return next(c for c in config["candidates"]
                     if c["option"] == option)

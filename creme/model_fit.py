@@ -71,7 +71,7 @@ CLIENTS: dict[str, Client] = {
         prefix="cx",
         title="Codex",
         families={
-            **{family: (*STANDARD_EFFORTS, "ultra") for family in ("astra", "sol")},
+            **{family: (*STANDARD_EFFORTS, "ultra") for family in ("astra", "sol", "terra")},
             "luna": STANDARD_EFFORTS,
             "luna-reserve": STANDARD_EFFORTS,
         },
@@ -128,6 +128,7 @@ def default_weights(client: Any) -> dict[str, Any]:
         "fable": 5.0,
         "astra": 4.0,
         "sol": 2.0,
+        "terra": 1.5,  # uncalibrated; between Sol and Luna in the catalogue
         "luna": 1.0,
         "luna-reserve": 0.2,
         "muse-spark": 1.0,

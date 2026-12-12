@@ -141,7 +141,7 @@ class RuntimeTest(unittest.TestCase):
         from unittest.mock import patch
 
         previous = {"sol": "gpt-6.1-sol", "astra": "gpt-6-astra"}
-        current = {"sol": "gpt-6.2-sol", "astra": "gpt-6.2-astra"}
+        current = {"sol": "gpt-6.2-sol", "astra": "gpt-6.3-astra"}
         for family, old_release in previous.items():
             option = family + "/high"
             old_id = "old-" + family
@@ -173,10 +173,91 @@ class RuntimeTest(unittest.TestCase):
             self.assertEqual(R.statistics(self.store, updated, updated["candidates"][0]).n, 0)
             self.assertEqual(R.statistics(self.store, config, candidate).n, 1)
 
+    def test_astra_upgrade_follows_existing_successor_and_preserves_one_budget(self):
+        from unittest.mock import patch
+
+        option = "astra/high"
+        config = base_config(execution_client="codex", default=option, candidates=[
+            dict(option=option, release="gpt-6-astra", route="codex-subagent",
+                 recipe_version="review", prior_tokens=100)], seed_allowance=100, learning_fraction=0)
+        with patch.dict(E.CODEX_CURRENT_RELEASES, {"astra": "gpt-6-astra"}):
+            R.configure(self.store, "base", config, "active")
+            for n in range(1, 10):
+                self.prepare(str(n), "base")
+                R.cancel(self.store, str(n), "fixture cancellation")
+            self.assertTrue(self.prepare("10", "base")["actual_exploration"])
+        # Simulate the durable link and the immutable catalogue from the first migration.
+        mid = "base-codex-6.2"
+        config["candidates"][0]["release"] = "gpt-6.2-astra"
+        with patch.dict(E.CODEX_CURRENT_RELEASES, {"astra": "gpt-6.2-astra"}):
+            R.configure(self.store, mid, config, "active")
+            self.store.conn.execute("INSERT INTO meta VALUES (?,?)", ("codex-predecessor:" + mid, "base"))
+            self.store.conn.commit()
+            prior = self.prepare("11", mid)
+        with self.assertRaisesRegex(R.RuntimeError, "gpt-6.3-astra"):
+            R.configure(self.store, "new-with-retired", config)
+        links = R.refresh_codex(self.store)["successors"]
+        self.assertEqual(links["base"], links[mid])
+        self.assertEqual(R.refresh_codex(self.store)["successors"], links)
+        self.assertEqual(self.prepare("11", mid), prior)
+        leaf = links[mid]
+        for n, alias in enumerate(("base", mid, leaf), 12):
+            d = self.prepare(str(n), alias)
+            self.assertEqual((d["policy_id"], d["release"], d["opportunity"]),
+                             (leaf, "gpt-6.3-astra", n))
+            self.assertEqual(d["budget"]["reserved"], 100)
+        R.set_mode(self.store, "base", "off", "test", "mode-63")
+        self.assertEqual(self.prepare("15", mid)["mode"], "off")
+        for episode, release in (("10", "gpt-6-astra"), ("11", "gpt-6.2-astra"), ("12", "gpt-6.3-astra")):
+            result = R.submit(self.store, run_receipt(episode, "run-" + episode, option,
+                              release=release, route="codex-subagent"))
+            self.assertEqual(result["status"], "applied")
+            R.submit(self.store, accept_receipt(episode))
+        for alias in ("base", mid, leaf):
+            self.assertEqual(R.table(self.store, alias)["candidates"][0]["moments"]["n"], 1)
+        retired = run_receipt("13", "wrong", option, release="gpt-6.2-astra",
+                              route="codex-subagent", override_reason="retired")
+        self.assertEqual(R.submit(self.store, retired)["status"], "pending")
+
+    def test_native_astra_rollover_requires_measured_override_and_keeps_original_decision(self):
+        from unittest.mock import patch
+
+        config = base_config(execution_client="codex", default="sol/high", candidates=[
+            dict(option="sol/high", release="gpt-6.2-sol", route="codex-subagent",
+                 recipe_version="review", prior_tokens=100)])
+        R.configure(self.store, "sol", config)
+        with patch.dict(E.CODEX_CURRENT_RELEASES, {"astra": "gpt-6.2-astra"}):
+            prior = self.prepare("old", "sol")
+            self.prepare("bad", "sol")
+            self.prepare("mixed", "sol")
+            self.prepare("snapshotless", "sol")
+        self.store.conn.execute("""UPDATE fit_opportunities SET decision=
+            json_remove(decision,'$.codex_releases') WHERE episode_id='snapshotless'""")
+        self.store.conn.commit()
+        previous = run_receipt("snapshotless", "old-astra", "astra/high", release="gpt-6.2-astra",
+                               route="codex-subagent", override_reason="historical review")
+        self.assertEqual(R.submit(self.store, previous)["status"], "applied")
+        run = run_receipt("old", "observed", "astra/high", release="gpt-6.3-astra",
+                          route="codex-subagent", override_reason="inherited parent model")
+        bad = {**run, "episode_id": "bad", "run_id": "wrong", "receipt_id": "bad"}
+        self.assertEqual(R.submit(self.store, bad)["status"], "pending")
+        run["segments"][0]["usage"].update(observed_model="gpt-6.3-astra", observed_effort="high")
+        mixed = {**run, "episode_id": "mixed", "run_id": "mixed", "receipt_id": "mixed",
+                 "segments": [*run["segments"], {"id": "extra", "usage": {
+                     **usage(), "observed_model": "gpt-6.3-astra", "observed_effort": "low"}}]}
+        self.assertEqual(R.submit(self.store, mixed)["status"], "pending")
+        receipt = accept_receipt("old", runs=[run])
+        for _ in range(2):
+            self.assertEqual(R.submit(self.store, receipt)["status"], "applied")
+        self.assertEqual(R.closure(self.store, "old"), {"episode_status": "closed"})
+        self.assertEqual(self.prepare("old", "sol"), prior)
+        observed = self.store.conn.execute("SELECT release FROM launches WHERE episode_id='old'").fetchall()
+        self.assertEqual([row[0] for row in observed], ["gpt-6.3-astra"])
+
     def test_codex_migration_shares_controls_and_partitions_pending_receipts(self):
         from unittest.mock import patch
 
-        previous = dict(E.CODEX_PREVIOUS_RELEASES)
+        previous = dict(E.CODEX_ORIGINAL_RELEASES)
         option = "sol/high"
         candidates = [dict(option=option, release=previous["sol"], route="codex-subagent",
                            recipe_version="review", prior_tokens=100)]

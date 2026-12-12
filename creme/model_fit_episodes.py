@@ -38,8 +38,10 @@ from . import model_fit
 SCHEMA_VERSION = 4
 
 # Keep dispatch identity distinct from releases observed on earlier episodes.
-CODEX_CURRENT_RELEASES = {"sol": "gpt-6.2-sol", "astra": "gpt-6.2-astra"}
-CODEX_PREVIOUS_RELEASES = {"sol": "gpt-6.1-sol", "astra": "gpt-6-astra"}
+CODEX_ORIGINAL_RELEASES = {"sol": "gpt-6.1-sol", "astra": "gpt-6-astra"}
+CODEX_62_RELEASES = {"sol": "gpt-6.2-sol", "astra": "gpt-6.2-astra"}
+CODEX_CURRENT_RELEASES = {"sol": "gpt-6.2-sol", "astra": "gpt-6.3-astra"}
+CODEX_HISTORICAL_RELEASES = (CODEX_ORIGINAL_RELEASES, CODEX_62_RELEASES)
 
 # The Claude Code range a population may be configured with and a proposal may
 # name (2026-11-28). Every other Claude release is retired from dispatch.
@@ -55,6 +57,12 @@ CLAUDE_CODE_RETIRED_RELEASES = {"claude-fable-5-1": "fable", "claude-opus-4-8": 
 CODEX_OPPORTUNITY_RELEASE = """COALESCE(json_extract(o.decision, ?),
     CASE WHEN json_extract(o.decision,'$.release') IS NULL
       OR json_extract(o.decision,'$.release') IN (?,?) THEN ? ELSE ? END)"""
+
+
+def codex_opportunity_args(family):
+    """Unsnapshotted decisions belong to one of the first two catalogues."""
+    return (f"$.codex_releases.{family}", *CODEX_ORIGINAL_RELEASES.values(),
+            CODEX_ORIGINAL_RELEASES[family], CODEX_62_RELEASES[family])
 
 
 # Efforts a route cannot execute, rejected before launch (never a failure).
@@ -815,6 +823,8 @@ def register_launch(
     override_reason: str = "",
     release: Optional[str] = None,
     event_id: Optional[str] = None,
+    *,
+    native_usage: Optional[list[dict]] = None,
 ) -> dict[str, Any]:
     """Register an actual launch; rejects unsupported settings before launch.
 
@@ -855,11 +865,17 @@ def register_launch(
         # Its original dispatch catalogue still bounds the observed release.
         expected = conn.execute(
             "SELECT " + CODEX_OPPORTUNITY_RELEASE + " FROM fit_opportunities o WHERE episode_id=?",
-            (f"$.codex_releases.{family}", *CODEX_PREVIOUS_RELEASES.values(),
-             CODEX_PREVIOUS_RELEASES[family], CODEX_CURRENT_RELEASES[family], episode_id)
+            (*codex_opportunity_args(family), episode_id)
         ).fetchone()
         expected_release = expected[0] if expected else CODEX_CURRENT_RELEASES[family]
-        if release != expected_release and not conn.execute(
+        # Some inherited 6.3 workers ran before the 6.2 catalogue was refreshed.
+        # Keep the original proposal and require matching native measurements.
+        rollover = (expected_release == "gpt-6.2-astra" and release == "gpt-6.3-astra"
+                    and route == "codex-subagent" and override_reason and native_usage
+                    and all(isinstance(u, dict) and u.get("observed_model") == release
+                            and u.get("observed_effort") == effort
+                            for u in native_usage))
+        if release != expected_release and not rollover and not conn.execute(
             "SELECT 1 FROM launches WHERE run_id=? AND episode_id=? AND option=? AND release=?",
             (run_id, episode_id, option, release)).fetchone():
             raise EpisodeError(f"{family} requires observed release {expected_release}, got {release!r}")

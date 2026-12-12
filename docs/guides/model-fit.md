@@ -123,19 +123,24 @@ Incidental brief wording is not a new population. Actual launch differs from
 proposal only with an explicit override reason, and statistics follow actual
 identity. Use the exact `release` and the effort in `actual` returned by
 `episode prepare` to launch a worker. The current native Codex releases are
-`gpt-6.2-sol` and `gpt-6.2-astra`; `gpt-6.1-terra` (family `terra`) and `gpt-6-luna`
+`gpt-6.2-sol` and `gpt-6.3-astra`. Astra 6.2 is retired.
+`gpt-6.1-terra` (family `terra`) and `gpt-6-luna`
 are the current efficient tiers. Sol, Astra and Terra support low, medium, high, xhigh,
 max and ultra on the native worker interface; Luna stops at max. Configure the efforts allowed
 for the task population. On each host, `python3 -m creme model-fit
 episode refresh-codex` creates immutable successors for populations configured
-with 6.1 Sol or 6 Astra. New preparations through an existing population ID also
-resolve its successor. Use the returned `policy_id` for the current table.
-Mode changes through either ID control new dispatches. The pair shares one
+with Sol 6.1, Astra 6 or Astra 6.2. New preparations through any earlier ID
+resolve the latest successor. Use the returned `policy_id` for the current table.
+Mode changes through any ID control new dispatches. The whole chain shares one
 exploration allowance, pending-trial limit and opportunity clock.
 A successor keeps the declared task, feasible options, effort defaults and
 exploration settings. Its replacement releases start with separate measurements.
 Earlier episodes, pending receipts and their generation tables retain their
-actual release IDs. Gather samples from genuine tasks on both tiers and
+actual release IDs. For a native worker that inherited Astra 6.3 during the
+6.2 transition, record the override reason and the complete measured usage.
+Each segment must identify the observed release and effort. Reconcile pending
+receipts with `python3 -m creme model-fit episode reconcile`.
+Gather samples from genuine tasks on both tiers and
 verify their outcomes and costs through the ordinary acceptance workflow.
 Keep each observation in its declared task and context band. As ordinary code
 changes, proof work, fact-finding and reviews arrive, use their own populations

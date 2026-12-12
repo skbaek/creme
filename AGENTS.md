@@ -154,13 +154,10 @@ approvals: invoke one binary directly (`git -C PATH ...`,
 preparation inside the sandbox before any unsandboxed network or `.git`-lock
 step.
 
-A pseudo-subagent of another provider is for work that genuinely needs a
-different provider, such as an independent review; it is never a way to save
-tokens. Luna reserve pseudo-subagents are used only when the user instructs it,
-through `python3 -m creme luna-reserve`; read
-[the Luna reserve guide](docs/guides/luna-reserve.md) first. Antigravity
-(`agy`) pseudo-subagents follow the same rule, through
-`python3 -m creme antigravity` ([guide](docs/guides/antigravity.md)).
+A pseudo-subagent is another provider's model run from this session, through
+`python3 -m creme antigravity` ([guide](docs/guides/antigravity.md)). The
+master uses one only for a special task that specifically calls for a foreign
+model, such as an independent review. It is never a way to save tokens.
 
 ## Git and completion
 

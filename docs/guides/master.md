@@ -147,9 +147,11 @@ On the user's direction to start as master, the session runs:
    resolves the configured goal store and verifies that its `master/`
    subtree is ignored and untracked. If no store is configured, or this
    privacy check fails, do not enter persistent master mode.
-2. Read `master/README.md`, the bounded validated continuity digest, every
-   current file in `master/intent/` (not `intent/archive/`, which holds
-   fulfilled session directives), and the open findings in `master/audits/`.
+2. Read `master/README.md`, the bounded validated continuity digest,
+   `master/intent/README.md` with the standing statements it lists, the
+   intent files of the programme you are taking up, and the open findings in
+   `master/audits/`. Session directives whose work is closed are in
+   `intent/archive/`.
    Retrieve full selected goal records and all open decisions/findings using
    the digest's exact lookup/pagination instructions. Follow the current state
    and report pointers; use raw board/event history only for a specific unresolved
@@ -314,14 +316,14 @@ as [model selection](model-selection.md) describes.
 Workers are native by default: a master uses its own client's subagents, and
 when that client's tokens run low the master winds down and a session of
 another client continues as master through the usual handoff. Every client's
-own models now make capable masters and workers, so a pseudo-subagent of
-another provider ([Antigravity](antigravity.md),
-[Luna reserve](luna-reserve.md)) is used only where a different provider is
-genuinely needed. The standing case is an independent review, of a candidate
-or of a plan, by a model family other than the author's. It is not a way to
-save tokens: recon, routine reading, writes and Lean work stay with native
-workers (user decisions 2026-11-10, after
-`$GOAL_STORE/reports/pseudo-subagent-eval-v1.md`, and 2026-12-12).
+own models make capable masters and workers, so a pseudo-subagent, another
+provider's model run through [Antigravity](antigravity.md), is only for a
+special task that specifically calls for a foreign model. The master judges
+when a task does. The typical case is an independent review, of a candidate or
+of a plan, by a model family other than the author's. It is never a way to
+save tokens or a fallback when the client is busy: ordinary recon, reading,
+writes and Lean work stay with native workers (user decisions 2026-11-10,
+2026-12-12 and 2026-12-13).
 
 A worker dies with the master. It therefore checkpoints to Git and its state
 brief at every green boundary, so that a successor master can respawn it from

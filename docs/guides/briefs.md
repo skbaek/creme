@@ -129,7 +129,6 @@ reviewer roles should be dispatched accordingly.
   route around one.
 - A reader or reviewer brief restricts the work; that alone does not establish
   a harness-enforced read-only sandbox.
-- A pseudo-subagent of another provider is for work that genuinely needs a
-  different provider, such as an independent review. It is never a rung on
-  this ladder, a way to save tokens, or a fallback when a client is busy or
-  out of quota; see [the master guide](master.md#workers).
+- A pseudo-subagent is for a special task that specifically calls for a
+  foreign model. It is never a rung on this ladder; see
+  [the master guide](master.md#workers).

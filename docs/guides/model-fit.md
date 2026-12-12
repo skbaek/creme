@@ -107,8 +107,13 @@ New evidence invalidates earlier closure until the new revision is joined.
 
 ## Population and selection
 
-Every dispatch, by every master client, goes through this runtime (user
-directive 2026-10-04). Selection needs reusable populations: configure one per
+Recording a dispatch as an episode is the master's choice, not a condition of
+dispatch. Use the runtime for a comparison you expect to act on, on a route
+whose capture closes joins in ordinary use; any other dispatch is sized by
+[the briefs guide](briefs.md#sizing-a-worker) and needs no episode. This
+replaces the 2026-10-04 directive that every dispatch go through the runtime:
+on 2026-12-12 the store held 1,391 episodes, of which 166 had closed.
+Selection needs reusable populations: configure one per
 execution client, task type and context band, listing every feasible authorized
 candidate, and prepare each task against it. A population made for one task
 with one candidate records spend but never selects, explores or learns. Move a

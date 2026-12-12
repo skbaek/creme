@@ -76,14 +76,12 @@ Choose each worker's model and effort for the **hardest non-delegable judgment**
 in its brief, not for the total volume of mechanical work. Volume is what more
 workers are for; only judgment justifies a higher rung.
 
-**Use episode evidence before dispatch.** Follow [model fit](model-fit.md):
-classify the task, declare independently useful milestones and its recovery
-recipe in the normal brief, then run `model-fit episode prepare` for the chosen
-execution client. Launch the returned actual setting and use one normal master
-acceptance to join run evidence, total episode costs and verified milestones.
-Until a supported efficiency advantage is established, the explicit cold default
-is provisional. Legacy exception rows at `$GOAL_STORE/model-fit/<client>.md`
-remain available for qualitative drill-down; they are not all-run calibration data.
+**Episode evidence is optional.** When the master wants a measured comparison
+between settings, [model fit](model-fit.md) records the task before dispatch
+(`model-fit episode prepare`) and joins run evidence, episode cost and verified
+milestones at the master's normal acceptance. An ordinary dispatch needs none
+of it. Legacy exception rows at `$GOAL_STORE/model-fit/<client>.md` remain
+available for qualitative drill-down; they are not all-run calibration data.
 
 Sizing is a dispatch decision made against the client's currently available
 offerings, not a property of the goal. Recheck the installed client's models

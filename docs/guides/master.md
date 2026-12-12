@@ -310,13 +310,10 @@ effort for its hardest non-delegable judgment, preferring the standard model
 and escalating effort within it before reaching for the frontier one, as
 [the briefs guide](briefs.md) describes; that guide holds the brief contract
 and the model-and-effort ladder the goal document no longer carries.
-Use the [episode model-fit workflow](model-fit.md) when sizing workers:
-`model-fit episode prepare` records the ordinary brief before dispatch, and one
-normal master acceptance joins actual run/usage evidence with verified work.
-Broker tasks carry `--episode`; native tasks use combined acceptance adapters.
-Read `table`/`health` for compact evidence and gaps. Legacy narrative exceptions
-at `$GOAL_STORE/model-fit/<client>.md` are historical, never statistical
-denominators; workers never accept themselves.
+The [episode model-fit workflow](model-fit.md) is there when the master wants
+a measured comparison between settings; an ordinary dispatch does not need
+it. Legacy narrative exceptions at `$GOAL_STORE/model-fit/<client>.md` are
+historical, never statistical denominators; workers never accept themselves.
 
 Workers are native by default: a master uses its own client's subagents, and
 when that client's tokens run low the master winds down and a session of

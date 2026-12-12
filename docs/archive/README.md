@@ -9,8 +9,10 @@ internal cross-references keep their original paths.
 - `goal-pre-master.md` — the goal guide's rationale for the retired goal
   sections.
 - `muse.md` — the Muse pseudo-subagent guide (was `docs/guides/muse.md`), moved
-  whole on 2026-12-12 after Muse became unavailable on 2026-12-11. The broker
-  code, its tests, and the Muse section of `docs/setup.md` remain.
+  whole on 2026-12-12 after Muse became unavailable on 2026-12-11. The Muse
+  and Luna reserve code, tests and setup notes were removed on 2026-12-13 (the
+  Luna reserve guide was deleted, not archived); `ba217d7` is the last Creme
+  commit that has them.
 - `model-fit.md`, `model-fit-episodes.md` and `model-fit-guarantees.md` — the
   episode runtime's guides
   (were under `docs/guides/`), moved whole on 2026-12-13 when

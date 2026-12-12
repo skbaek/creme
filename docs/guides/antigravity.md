@@ -3,8 +3,11 @@
 `python3 -m creme antigravity` hands a bounded brief to Google's
 Antigravity CLI (`agy`, default `~/.local/bin/agy`, override `CREME_AGY_BIN`).
 Its value is a third model family (Gemini) for model-diverse review, on a quota
-pool separate from Claude and Codex, and Claude 5.5 models on a further pool. Like Luna reserve, it is used only when the
-user instructs it, and a result is a worker summary, not evidence.
+pool separate from Claude and Codex, and Claude 5.5 models on a further pool.
+Like Luna reserve, it is used only when the user instructs it, and only where
+a different provider is genuinely needed, such as that review; it is not a way
+to save tokens (user direction 2026-12-12). A result is a worker summary, not
+evidence.
 
 ## Commands
 

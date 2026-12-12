@@ -3,15 +3,18 @@
 Codex offers a reserve allowance of its Luna model, selected by the hidden
 model slug `gpt-reserve`. It is metered on its own rate-limit bucket, separate
 from the regular Codex bucket and from paid credits. A Creme master can hand a
-bounded task to it as a *pseudo-subagent* and keep its own tokens for judgment.
+bounded task to it as a *pseudo-subagent*.
 `python3 -m creme luna-reserve` is the only supported way to do that. It keeps
 every run on the reserve bucket, or stops and says loudly that it could not.
 
 ## Policy
 
-- **Opt-in only.** A master uses Luna reserve when the user instructs it to,
-  for the scope the user names. It is not a default worker tier and not a
-  fallback when another client is busy or out of quota.
+- **Opt-in only, and only where another provider is needed.** A master uses
+  Luna reserve when the user instructs it to, for the scope the user names,
+  and only for work that genuinely needs a provider other than its own, such
+  as an independent review (user direction 2026-12-12). It is not a way to
+  save tokens, not a default worker tier and not a fallback when another
+  client is busy or out of quota.
 - **Never the regular bucket.** Running on the regular Codex bucket or on paid
   credits is a failure, not a degraded success. Nothing in this workflow
   retries on another model, falls back, or buys credits.
@@ -21,18 +24,18 @@ every run on the reserve bucket, or stops and says loudly that it could not.
 
 ## Task fit
 
-Luna is a fast, economical model for simpler work. Good fits:
-
-- inventories and searches across a repository or a sibling;
-- reading and summarising large logs, diffs, gate output, or transcripts;
-- mechanical edits whose correct result is easy to check;
-- first-pass checks whose findings the master then confirms.
+Luna is a fast, economical model for simpler work. As an independent reader
+from another provider it suits first-pass checks and reviews whose findings
+the master then confirms. Inventories, log and diff summaries and mechanical
+edits, which it was once given to save a master's tokens, now go to native
+workers ([Policy](#policy)).
 
 Poor fits: hard proof strategy, architecture, anything whose correctness the
 master cannot cheaply confirm, and anything that needs network access.
-Mechanical Lean work (a named edit, a diagnostics sweep, a narrow build) is a
-fit only in a Lean-mode session (see [Lean work](#lean-work)); every other
-session forbids Lean, builds, and the semaphore.
+Lean work has not gone to a pseudo-subagent since 2026-11-10
+([master guide](master.md#workers)); [Lean work](#lean-work) documents the
+broker's Lean mode, which remains in the code, and every other session forbids
+Lean, builds, and the semaphore.
 
 ## Commands
 

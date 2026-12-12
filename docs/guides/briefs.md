@@ -137,9 +137,9 @@ reviewer roles should be dispatched accordingly.
   (`gpt-6.3-astra`), 6.1 Terra (`gpt-6.1-terra`) and Luna (`gpt-6-luna`).
 - A reader or reviewer brief restricts the work; that alone does not establish
   a harness-enforced read-only sandbox.
-- A pseudo-subagent of another vendor is a read-only reviewer or scout, never
-  a rung on this ladder and never a fallback when a client is busy or out of
-  quota; see [the master guide](master.md#workers) and
-  [the Luna reserve guide](luna-reserve.md).
+- A pseudo-subagent of another provider is for work that genuinely needs a
+  different provider, such as an independent review. It is never a rung on
+  this ladder, a way to save tokens, or a fallback when a client is busy or
+  out of quota; see [the master guide](master.md#workers).
 
 These names are a snapshot; recheck them at launch.

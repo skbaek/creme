@@ -317,15 +317,15 @@ historical, never statistical denominators; workers never accept themselves.
 
 Workers are native by default: a master uses its own client's subagents, and
 when that client's tokens run low the master winds down and a session of
-another client continues as master through the usual handoff. Pseudo-subagents
-of another vendor ([Antigravity](antigravity.md),
-[Luna reserve](luna-reserve.md)) serve only read-only work: hostile review at
-decision points, recon, and plan critique, where cross-vendor calls need no
-approvals and add model diversity. Prefer them for such work whenever they
-cost little, for example light routine reading by a fast model; write and Lean
-work does not go to them;
-their approval and verification overhead outweighed the saving (user decision
-2026-11-10, after `$GOAL_STORE/reports/pseudo-subagent-eval-v1.md`).
+another client continues as master through the usual handoff. Every client's
+own models now make capable masters and workers, so a pseudo-subagent of
+another provider ([Antigravity](antigravity.md),
+[Luna reserve](luna-reserve.md)) is used only where a different provider is
+genuinely needed. The standing case is an independent review, of a candidate
+or of a plan, by a model family other than the author's. It is not a way to
+save tokens: recon, routine reading, writes and Lean work stay with native
+workers (user decisions 2026-11-10, after
+`$GOAL_STORE/reports/pseudo-subagent-eval-v1.md`, and 2026-12-12).
 
 A worker dies with the master. It therefore checkpoints to Git and its state
 brief at every green boundary, so that a successor master can respawn it from

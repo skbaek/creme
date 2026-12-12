@@ -2266,6 +2266,40 @@ def _master_telemetry(start: bool) -> dict:
         return {"status": "failed", "detail": str(exc)}
 
 
+def cmd_fit(arguments: argparse.Namespace) -> int:
+    from datetime import datetime, timezone
+
+    from . import fit, profile
+
+    try:
+        rows = fit.load_live(ROOT)
+        if arguments.fit_command == "models":
+            print(fit.render_live(rows, arguments.harness))
+            return 0
+        fit_dir = Path(arguments.dir).expanduser() if arguments.dir else fit.default_dir(ROOT)
+        now = datetime.now(timezone.utc)
+        if arguments.fit_command == "show":
+            agent = fit.normalize_agent(arguments.agent) if arguments.agent else fit.reading_agent()
+            print(fit.show(fit_dir, rows, agent, now, arguments.task))
+            return 0
+        agent = fit.writing_agent()
+        if arguments.fit_command == "assess":
+            text = sys.stdin.read() if arguments.source == "-" else Path(arguments.source).expanduser().read_text(encoding="utf-8")
+            print(f"fit: assessment of {agent} written to {fit.assess(fit_dir, agent, text)}")
+            return 0
+        entry = fit.log(
+            fit_dir, rows, agent=agent, host=profile.load_host_name() or "host", now=now,
+            model=arguments.model, effort=arguments.effort, task=arguments.task,
+            verdict=arguments.verdict, harness=arguments.harness, trial=arguments.trial,
+            goal=arguments.goal, tokens=arguments.tokens, minutes=arguments.minutes,
+            felt=arguments.felt, note=arguments.note)
+        print("fit: logged " + json.dumps(entry, sort_keys=True))
+        return 0
+    except (fit.FitError, OSError) as exc:
+        print(f"fit: {exc}", file=sys.stderr)
+        return 2
+
+
 def cmd_model_fit_episode(arguments: argparse.Namespace) -> int:
     from . import model_fit_runtime as runtime
     from . import model_fit_adapters as adapters
@@ -3047,6 +3081,31 @@ def parser() -> argparse.ArgumentParser:
         help="optional absolute UTC instant closing the window, for a fixed baseline",
     )
     build_ledger.set_defaults(func=cmd_build_ledger)
+
+    choose = commands.add_parser("fit", help="model and effort selection: live models, dispatch journal, own assessment")
+    choose_commands = choose.add_subparsers(dest="fit_command", required=True)
+    choose_models = choose_commands.add_parser("models", help="print the shared table of live models and their efforts")
+    choose_models.add_argument("--harness")
+    choose_show = choose_commands.add_parser("show", help="print an agent's assessment and its last 30 days of dispatches")
+    choose_show.add_argument("--agent", help="default: the agent holding the master lease")
+    choose_show.add_argument("--task", help="one task kind, with its recent notes")
+    choose_log = choose_commands.add_parser("log", help="record one returned dispatch in the master's own journal")
+    choose_log.add_argument("--model", required=True, help="a live model: id, name or alias")
+    choose_log.add_argument("--effort", required=True)
+    choose_log.add_argument("--task", required=True, help="recon, design, proof, proof-repair, code, mechanical, docs or review")
+    choose_log.add_argument("--verdict", required=True, help="clean, repaired, redone or failed")
+    choose_log.add_argument("--harness", help="the harness the model ran in, for a pseudo-subagent; default: the master's own")
+    choose_log.add_argument("--trial", action="store_true", help="this setting was chosen to explore")
+    choose_log.add_argument("--goal", default="")
+    choose_log.add_argument("--tokens", type=int)
+    choose_log.add_argument("--minutes", type=float)
+    choose_log.add_argument("--felt", default="", help="the worker's own report: easy, fitting or strained")
+    choose_log.add_argument("--note", default="", help="required unless the verdict is clean")
+    choose_assess = choose_commands.add_parser("assess", help="replace the master's own assessment with FILE")
+    choose_assess.add_argument("--from", dest="source", required=True, metavar="FILE", help="Markdown file, or - for stdin")
+    for item in (choose_show, choose_log, choose_assess):
+        item.add_argument("--dir", help="model-fit directory; default: the configured goal store's")
+    choose.set_defaults(func=cmd_fit)
 
     fit = commands.add_parser("model-fit", help="per-client model/effort fit tables in the goal store")
     fit_commands = fit.add_subparsers(dest="fit_action", required=True)

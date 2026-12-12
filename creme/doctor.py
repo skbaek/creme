@@ -396,76 +396,7 @@ def check_client_surface(root: Path) -> list[Check]:
             ))
         except (OSError, json.JSONDecodeError, KeyError, TypeError):
             checks.append(Check("client: Antigravity global MCP", STATUS_WARN, f"unreadable: {gemini_mcp}"))
-    muse_settings = Path.home() / ".config" / "muse" / "settings.json"
-    if muse_settings.is_file():
-        try:
-            muse_payload = json.loads(muse_settings.read_text(encoding="utf-8"))
-            if not isinstance(muse_payload, dict):
-                muse_payload = {}
-            muse_servers = muse_payload.get("mcpServers")
-            muse_server = muse_servers.get("lean-lsp-mcp") if isinstance(muse_servers, dict) else None
-            if not isinstance(muse_server, dict):
-                muse_server = {}
-            if not muse_server:
-                checks.append(Check(
-                    "client: Muse global MCP",
-                    STATUS_WARN,
-                    f"lean-lsp-mcp is not configured in {muse_settings}",
-                ))
-            else:
-                muse_args = muse_server.get("args", [])
-                muse_pin = _extract_pin(" ".join(muse_args)) if isinstance(muse_args, list) and all(isinstance(arg, str) for arg in muse_args) else None
-                muse_env = muse_server.get("env") if isinstance(muse_server.get("env"), dict) else {}
-                muse_env_ok = all(muse_env.get(key) == value for key, value in required_env.items())
-                creme_root = root.resolve()
-                from .muse import creme_import_failure
-                import_failure = creme_import_failure(muse_server.get("command"), muse_env, creme_root,
-                                                      {**os.environ, "HOME": str(Path.home())})
-                pythonpath_ok = import_failure is None
-                muse_ok = (
-                    muse_server.get("transport", "stdio") == "stdio"
-                    and muse_pin == expected_pin
-                    and muse_server.get("command") == "/usr/bin/python3"
-                    and muse_server.get("args") == expected_args
-                    and muse_env_ok
-                    and pythonpath_ok
-                )
-                if muse_ok:
-                    muse_detail = f"pinned {muse_pin} through Creme Lake guard"
-                elif not pythonpath_ok:
-                    muse_detail = (
-                        f"{import_failure} (entry in {muse_settings}); Muse starts the server with the "
-                        f"session workspace as cwd: set \"PYTHONPATH\": \"{creme_root}\" in the entry's env "
-                        "or install a user-site .pth for it")
-                else:
-                    muse_detail = f"drift or unconfigured in {muse_settings}"
-                checks.append(Check(
-                    "client: Muse global MCP",
-                    STATUS_OK if muse_ok else STATUS_WARN,
-                    muse_detail,
-                ))
-        except (OSError, json.JSONDecodeError, KeyError, TypeError):
-            checks.append(Check("client: Muse global MCP", STATUS_WARN, f"unreadable: {muse_settings}"))
     return checks
-
-
-def check_muse_pseudo_subagent(root: Path, environ: Optional[dict] = None) -> list[Check]:
-    """Cheap prerequisites of `creme muse` (no Muse process is started; `muse status` is the live read)."""
-    from . import muse
-
-    issues, warnings = [], []
-    binary = muse.resolve_binary(environ)
-    if not binary.is_file() or not os.access(binary, os.X_OK):
-        warnings.append(f"Muse binary {binary} is not an executable file")
-    for relative in (muse.PREAMBLE_RELATIVE, muse.LEAN_PREAMBLE_RELATIVE):
-        if not (root / relative).is_file():
-            issues.append(f"{relative} missing")
-    state = muse.state_root(root, environ)
-    if muse.tripwire_path(state).exists():
-        issues.append(f"model-pin failure tripwire present: {muse.tripwire_path(state)}")
-    status = STATUS_FAIL if issues else STATUS_WARN if warnings else STATUS_OK
-    detail = "; ".join(issues + warnings) if issues or warnings else f"{binary}; pin {muse.PINNED_MODEL}"
-    return [Check("client: Muse pseudo-subagent", status, detail)]
 
 
 def check_neutral_semaphore(root: Path) -> list[Check]:
@@ -732,7 +663,6 @@ def run_doctor(
     checks.extend(check_client_surface(root))
     checks.extend(Check(*row) for row in approval_checks(root))
     checks.extend(check_neutral_semaphore(root))
-    checks.extend(check_muse_pseudo_subagent(root))
     checks.extend(check_host_wrappers(shared_root))
     checks.extend(check_public_runtime_boundary(root))
     store_name = (profile or {}).get("workspace", {}).get("goal_store") if profile else None

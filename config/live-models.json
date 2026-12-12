@@ -32,9 +32,6 @@
     {"harness": "antigravity", "model": "claude-opus-5-5", "name": "Opus 5.5 through Antigravity",
      "efforts": ["low", "medium", "high"]},
     {"harness": "antigravity", "model": "claude-sonnet-5-5", "name": "Sonnet 5.5 through Antigravity",
-     "efforts": ["low", "medium", "high"]},
-
-    {"harness": "luna-reserve", "model": "gpt-reserve", "name": "Luna reserve", "alias": "luna-reserve",
-     "efforts": ["low", "medium", "high", "xhigh", "max"], "note": "pseudo-subagent only"}
+     "efforts": ["low", "medium", "high"]}
   ]
 }

@@ -163,7 +163,7 @@ class WriterIdentityTest(unittest.TestCase):
 
     def test_an_unknown_client_is_refused_and_a_read_without_a_lease_asks_for_the_agent(self):
         with self.assertRaisesRegex(fit.FitError, "expected one of"):
-            fit.normalize_agent("muse")
+            fit.normalize_agent("unknown-agent")
         with mock.patch.object(semaphore, "master_snapshot", return_value={"lease": None}):
             with self.assertRaisesRegex(fit.FitError, "name the agent with --agent"):
                 fit.reading_agent()

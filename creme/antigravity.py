@@ -12,8 +12,6 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from . import pseudo_broker as PB
-
 
 READ_ONLY_TOOLS = ("read_file", "view_file", "list_dir", "grep_search", "find_by_name", "finish")
 WRITE_TOOLS = ("write_to_file", "replace_file_content", "multi_replace_file_content", "sed_file", "edit_file", "write_file")
@@ -31,6 +29,7 @@ DEFAULT_BINARY = Path("~/.local/bin/agy")
 SETTINGS_ENV = "CREME_AGY_SETTINGS"
 BINARY_ENV = "CREME_AGY_BIN"
 RUNS_ENV = "CREME_ANTIGRAVITY_RUNS"
+LIBRARY_FIRST_RELATIVE = Path("templates/shared/library-first.md")
 
 
 class AntigravityError(RuntimeError):
@@ -693,7 +692,7 @@ def run(
     target_path = target_path.resolve()
     (run_dir / "brief.md").write_text(brief, encoding="utf-8")
     module_root = Path(__file__).resolve().parents[1]
-    prompt = ("Creme house rule:\n" + PB.library_first_text(module_root) + "\n\n" + brief) if write else brief
+    prompt = ("Creme house rule:\n" + (module_root / LIBRARY_FIRST_RELATIVE).read_text(encoding="utf-8").strip() + "\n\n" + brief) if write else brief
     (agents / "guard.py").write_text(GUARD_SCRIPT, encoding="utf-8")
     (agents / "guard.py").chmod(0o700)
     _write_json(agents / "guard.json", {

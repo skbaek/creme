@@ -678,8 +678,6 @@ def cmd_master_start(arguments: argparse.Namespace) -> int:
     ) as exc:
         _json({"status": "unavailable", "detail": str(exc)})
         return 2
-    if result["status"] == "master" and arguments.client == "claude":
-        result["claude_telemetry"] = _master_telemetry(start=True)
     if result["status"] == "master":
         result["attribution"] = _attribution_start(location, arguments)
     _json(result)
@@ -2269,7 +2267,7 @@ def _master_telemetry(start: bool) -> dict:
 def cmd_fit(arguments: argparse.Namespace) -> int:
     from datetime import datetime, timezone
 
-    from . import fit, profile
+    from . import fit, profile, semaphore
 
     try:
         rows = fit.load_live(ROOT)
@@ -2287,15 +2285,18 @@ def cmd_fit(arguments: argparse.Namespace) -> int:
             text = sys.stdin.read() if arguments.source == "-" else Path(arguments.source).expanduser().read_text(encoding="utf-8")
             print(f"fit: assessment of {agent} written to {fit.assess(fit_dir, agent, text)}")
             return 0
+        host = profile.load_host_name()
+        if not host:
+            raise fit.FitError("this host has no name in its profile; journals are kept per host")
         entry = fit.log(
-            fit_dir, rows, agent=agent, host=profile.load_host_name() or "host", now=now,
+            fit_dir, rows, agent=agent, host=host, now=now,
             model=arguments.model, effort=arguments.effort, task=arguments.task,
             verdict=arguments.verdict, harness=arguments.harness, trial=arguments.trial,
             goal=arguments.goal, tokens=arguments.tokens, minutes=arguments.minutes,
             felt=arguments.felt, note=arguments.note)
         print("fit: logged " + json.dumps(entry, sort_keys=True))
         return 0
-    except (fit.FitError, OSError) as exc:
+    except (fit.FitError, semaphore.SemaphoreError, OSError) as exc:
         print(f"fit: {exc}", file=sys.stderr)
         return 2
 
@@ -3082,24 +3083,26 @@ def parser() -> argparse.ArgumentParser:
     )
     build_ledger.set_defaults(func=cmd_build_ledger)
 
+    from . import fit as fit_kinds
+
     choose = commands.add_parser("fit", help="model and effort selection: live models, dispatch journal, own assessment")
     choose_commands = choose.add_subparsers(dest="fit_command", required=True)
     choose_models = choose_commands.add_parser("models", help="print the shared table of live models and their efforts")
     choose_models.add_argument("--harness")
     choose_show = choose_commands.add_parser("show", help="print an agent's assessment and its last 30 days of dispatches")
     choose_show.add_argument("--agent", help="default: the agent holding the master lease")
-    choose_show.add_argument("--task", help="one task kind, with its recent notes")
+    choose_show.add_argument("--task", choices=tuple(fit_kinds.TASKS), help="one task kind, with its recent notes")
     choose_log = choose_commands.add_parser("log", help="record one returned dispatch in the master's own journal")
     choose_log.add_argument("--model", required=True, help="a live model: id, name or alias")
     choose_log.add_argument("--effort", required=True)
-    choose_log.add_argument("--task", required=True, help="recon, design, proof, proof-repair, code, mechanical, docs or review")
-    choose_log.add_argument("--verdict", required=True, help="clean, repaired, redone or failed")
+    choose_log.add_argument("--task", required=True, choices=tuple(fit_kinds.TASKS))
+    choose_log.add_argument("--verdict", required=True, choices=fit_kinds.VERDICTS)
     choose_log.add_argument("--harness", help="the harness the model ran in, for a pseudo-subagent; default: the master's own")
     choose_log.add_argument("--trial", action="store_true", help="this setting was chosen to explore")
     choose_log.add_argument("--goal", default="")
     choose_log.add_argument("--tokens", type=int)
     choose_log.add_argument("--minutes", type=float)
-    choose_log.add_argument("--felt", default="", help="the worker's own report: easy, fitting or strained")
+    choose_log.add_argument("--felt", default="", choices=("",) + fit_kinds.FELT, help="the worker's own word for the setting")
     choose_log.add_argument("--note", default="", help="required unless the verdict is clean")
     choose_assess = choose_commands.add_parser("assess", help="replace the master's own assessment with FILE")
     choose_assess.add_argument("--from", dest="source", required=True, metavar="FILE", help="Markdown file, or - for stdin")

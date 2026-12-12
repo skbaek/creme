@@ -59,8 +59,9 @@ python3 -m creme fit log --model opus --effort high --task proof-repair \
 - Verdicts: `clean` (accepted as returned), `repaired` (accepted after small
   fixes by you or one follow-up), `redone` (dispatched again or done by you),
   `failed` (nothing usable). Anything but `clean` needs a note saying what
-  went wrong. A follow-up that fixes the first dispatch changes the first
-  one's verdict; it is not a separate clean entry.
+  went wrong. Log a dispatch once, after any follow-up on its work has been
+  judged: work that needed a follow-up is `repaired` or `redone`, and the
+  follow-up is not a separate clean entry.
 - `--tokens` and `--minutes` are what the harness reported for the worker.
   Leave them out when it reported nothing.
 - `--felt` is the worker's own word for the setting (`easy`, `fitting`,

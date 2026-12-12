@@ -11,9 +11,11 @@ so this tool cannot write another agent's journal or assessment.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import statistics
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -103,9 +105,21 @@ def assessment_path(fit_dir: Path, agent: str) -> Path:
 
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
+
+
+@contextmanager
+def _locked(directory: Path):
+    """Serialize read-prune-rewrite: a master may log several returns at once."""
+    directory.mkdir(parents=True, exist_ok=True)
+    handle = os.open(directory, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)
 
 
 def _recent(entries: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
@@ -116,7 +130,19 @@ def _recent(entries: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]
 def _read(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    entries = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+            entry["at"], entry["task"], entry["verdict"], entry["host"]
+            entry["harness"], entry["model"], entry["effort"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise FitError(f"{path} line {number} is not a journal entry ({exc}); "
+                           "repair or delete that line") from exc
+        entries.append(entry)
+    return entries
 
 
 def read_journal(fit_dir: Path, agent: str, now: datetime) -> list[dict[str, Any]]:
@@ -131,9 +157,9 @@ def read_journal(fit_dir: Path, agent: str, now: datetime) -> list[dict[str, Any
 
 def normalize_agent(client: Optional[str]) -> str:
     name = (client or "").strip().lower()
-    name = {"claude-code": "claude", "agy": "antigravity"}.get(name, name)
+    name = {"claude-code": "claude", "chatgpt": "codex", "agy": "antigravity"}.get(name, name)
     if name not in AGENTS:
-        raise FitError(f"the master lease names client {client!r}; expected one of {', '.join(AGENTS)}")
+        raise FitError(f"{client!r} is not an agent; expected one of {', '.join(AGENTS)}")
     return name
 
 
@@ -161,11 +187,12 @@ def log(fit_dir: Path, rows: list[dict[str, Any]], *, agent: str, host: str, now
     }
     for key, value in (("trial", trial), ("goal", goal), ("tokens", tokens),
                        ("minutes", minutes), ("felt", felt), ("note", note)):
-        if value not in (None, "", False):
+        if value is not None and value is not False and value != "":
             entry[key] = value
     path = journal_path(fit_dir, agent, host)
-    kept = _recent(_read(path), now) + [entry]
-    _write(path, "".join(json.dumps(item, sort_keys=True) + "\n" for item in kept))
+    with _locked(path.parent):
+        kept = _recent(_read(path), now) + [entry]
+        _write(path, "".join(json.dumps(item, sort_keys=True) + "\n" for item in kept))
     return entry
 
 
@@ -223,12 +250,13 @@ def digest(entries: list[dict[str, Any]], rows: list[dict[str, Any]], agent: str
             trials = sum(bool(entry.get("trial")) for entry in group)
             if trials:
                 parts.append(f"trials {trials}")
-            tokens = _median([entry["tokens"] for entry in group if entry.get("tokens")])
-            minutes = _median([entry["minutes"] for entry in group if entry.get("minutes")])
-            if tokens:
-                parts.append(f"median {tokens / 1000:.0f}k tokens")
-            if minutes:
-                parts.append(f"median {minutes:.0f} min")
+            tokens = _median([entry["tokens"] for entry in group if "tokens" in entry])
+            minutes = _median([entry["minutes"] for entry in group if "minutes" in entry])
+            if tokens is not None:
+                parts.append(f"median {tokens / 1000:.0f}k tokens" if tokens >= 1000
+                             else f"median {tokens:.0f} tokens")
+            if minutes is not None:
+                parts.append(f"median {minutes:.0f} min" if minutes >= 10 else f"median {minutes:.1f} min")
             felt = [entry["felt"] for entry in group if entry.get("felt")]
             if felt:
                 parts.append("felt " + " ".join(f"{value} {felt.count(value)}"
@@ -255,8 +283,7 @@ def show(fit_dir: Path, rows: list[dict[str, Any]], agent: str, now: datetime,
          task: Optional[str] = None) -> str:
     path = assessment_path(fit_dir, agent)
     if path.is_file():
-        written = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime("%Y-%m-%d")
-        head = f"assessment by {agent} (written {written})\n\n{path.read_text(encoding='utf-8').rstrip()}"
+        head = f"assessment by {agent}\n\n{path.read_text(encoding='utf-8').rstrip()}"
     else:
         head = f"{agent} has written no assessment yet"
     return f"{head}\n\n{digest(read_journal(fit_dir, agent, now), rows, agent, task)}"
@@ -277,18 +304,36 @@ def default_dir(creme_root: Path) -> Path:
     return Path(workspace["root"]).expanduser() / workspace["goal_store"] / "model-fit"
 
 
-def writing_agent() -> str:
-    """The agent holding the master lease, authenticated as this invocation."""
+def _lease_client() -> Optional[str]:
     from . import semaphore
+
+    return (semaphore.master_snapshot().get("lease") or {}).get("client")
+
+
+def writing_agent() -> str:
+    """The agent holding the master lease, authenticated as this invocation.
+
+    The lease's client is a label its holder chose, so it is also checked
+    against the client process this invocation runs under: a Codex session
+    whose lease is labelled claude does not write Claude's record.
+    """
+    from . import semaphore
+    from .adapters import get_adapter
 
     renewed, detail = semaphore.master_renew()
     if not renewed:
         raise FitError(f"only the master writes its journal and assessment: {detail}")
-    return normalize_agent((semaphore.master_snapshot().get("lease") or {}).get("client"))
+    agent = normalize_agent(_lease_client())
+    family = semaphore._client_process(get_adapter())[1]
+    if family is not None and family != agent:
+        raise FitError(f"the master lease is labelled {agent} but this session runs under {family}; "
+                       f"a {family} session writes only {family}'s record")
+    return agent
 
 
 def reading_agent() -> str:
     """The lease holder's agent for a read; no authentication is needed."""
-    from . import semaphore
-
-    return normalize_agent((semaphore.master_snapshot().get("lease") or {}).get("client"))
+    client = _lease_client()
+    if client is None:
+        raise FitError("no master lease is held; name the agent with --agent")
+    return normalize_agent(client)

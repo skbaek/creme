@@ -11,7 +11,8 @@ internal cross-references keep their original paths.
 - `muse.md` — the Muse pseudo-subagent guide (was `docs/guides/muse.md`), moved
   whole on 2026-12-12 after Muse became unavailable on 2026-12-11. The broker
   code, its tests, and the Muse section of `docs/setup.md` remain.
-- `model-fit.md` and `model-fit-episodes.md` — the episode runtime's guides
+- `model-fit.md`, `model-fit-episodes.md` and `model-fit-guarantees.md` — the
+  episode runtime's guides
   (were under `docs/guides/`), moved whole on 2026-12-13 when
   [model selection](../guides/model-selection.md) replaced per-dispatch
   episodes. The `creme model-fit` code and its store remain readable.

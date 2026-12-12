@@ -164,10 +164,7 @@ On the user's direction to start as master, the session runs:
    reconciliation, and on a new acquisition starts the one detached heartbeat
    itself; do not start another. On a host that adopted
    [commit attribution](attribution.md) it also publishes the session start
-   and any journal a predecessor left (`attribution` in its output). For `--client claude` it also starts the
-   loopback Claude Code telemetry receiver (`creme claude-telemetry`) that
-   model-fit needs for subagent output tokens; `semaphore master-release`
-   stops it. It never runs as a login item. Verify a renewal in
+   and any journal a predecessor left (`attribution` in its output). Verify a renewal in
    `.semaphore/state/log.jsonl`, since some managed tool sandboxes reap
    detached children.
    - `status: master`, `mode: acquired` or `taken-over`: this session is a

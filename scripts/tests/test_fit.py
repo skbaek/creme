@@ -1,6 +1,7 @@
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -95,6 +96,34 @@ class JournalTest(unittest.TestCase):
         self.assertIn("  opus: medium", text)
         self.assertNotIn("carbon", text)
 
+    def test_results_logged_at_the_same_time_are_all_kept(self):
+        threads = [threading.Thread(target=log, args=(self.directory,), kwargs={"goal": f"g{index}"})
+                   for index in range(24)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        entries = fit.read_journal(self.directory, "claude", NOW)
+        self.assertEqual(sorted(entry["goal"] for entry in entries), sorted(f"g{index}" for index in range(24)))
+        self.assertEqual([path.name for path in (self.directory / "journal").iterdir()], ["claude-mac.jsonl"])
+
+    def test_a_damaged_line_is_reported_with_its_file_and_line(self):
+        log(self.directory)
+        path = fit.journal_path(self.directory, "claude", "mac")
+        path.write_text(path.read_text() + "<<<<<<< HEAD\n")
+        with self.assertRaisesRegex(fit.FitError, "claude-mac.jsonl line 2 is not a journal entry"):
+            fit.show(self.directory, ROWS, "claude", NOW)
+        with self.assertRaisesRegex(fit.FitError, "line 2"):
+            log(self.directory)
+        self.assertIn("<<<<<<< HEAD", path.read_text())
+
+    def test_a_zero_cost_is_kept_and_a_small_one_is_not_shown_as_zero(self):
+        self.assertEqual(log(self.directory, tokens=0, task="docs")["tokens"], 0)
+        log(self.directory, tokens=400, minutes=0.3, task="recon")
+        text = fit.digest(fit.read_journal(self.directory, "claude", NOW), ROWS, "claude", "recon")
+        self.assertIn("median 400 tokens", text)
+        self.assertIn("median 0.3 min", text)
+
     def test_a_model_no_longer_live_is_marked_retired(self):
         log(self.directory)
         text = fit.digest(fit.read_journal(self.directory, "claude", NOW), ROWS[1:], "claude")
@@ -118,13 +147,26 @@ class WriterIdentityTest(unittest.TestCase):
         with mock.patch.object(semaphore, "master_renew", return_value=(False, "no master lease exists")):
             with self.assertRaisesRegex(fit.FitError, "only the master writes"):
                 fit.writing_agent()
-        with mock.patch.object(semaphore, "master_renew", return_value=(True, "OK")), \
-                mock.patch.object(semaphore, "master_snapshot", return_value={"lease": {"client": "codex"}}):
-            self.assertEqual(fit.writing_agent(), "codex")
+        for label, family, agent in (("codex", "codex", "codex"), ("chatgpt", "codex", "codex"),
+                                     ("claude", None, "claude")):
+            with mock.patch.object(semaphore, "master_renew", return_value=(True, "OK")), \
+                    mock.patch.object(semaphore, "master_snapshot", return_value={"lease": {"client": label}}), \
+                    mock.patch.object(semaphore, "_client_process", return_value=(1, family, "")):
+                self.assertEqual(fit.writing_agent(), agent)
 
-    def test_an_unknown_client_is_refused(self):
+    def test_a_lease_labelled_as_another_agent_does_not_write_that_agents_record(self):
+        with mock.patch.object(semaphore, "master_renew", return_value=(True, "OK")), \
+                mock.patch.object(semaphore, "master_snapshot", return_value={"lease": {"client": "claude"}}), \
+                mock.patch.object(semaphore, "_client_process", return_value=(1, "codex", "")):
+            with self.assertRaisesRegex(fit.FitError, "labelled claude but this session runs under codex"):
+                fit.writing_agent()
+
+    def test_an_unknown_client_is_refused_and_a_read_without_a_lease_asks_for_the_agent(self):
         with self.assertRaisesRegex(fit.FitError, "expected one of"):
             fit.normalize_agent("muse")
+        with mock.patch.object(semaphore, "master_snapshot", return_value={"lease": None}):
+            with self.assertRaisesRegex(fit.FitError, "name the agent with --agent"):
+                fit.reading_agent()
 
 
 if __name__ == "__main__":

@@ -299,10 +299,11 @@ gate someone is waiting on needs. Classify each build by who waits on it.
 2. **Never wait while useful work remains.** Run a build of more than a minute
    or two in the background and work on something outside its subtree. End a
    turn to wait only when nothing useful remains.
-3. **Speculative builds run on idle capacity.** After a batch of shared edits,
-   start one background `--walk` over their dependents, without `--wait`: on a
-   `DEFER_*` or `LIGHT_ONLY` refusal, skip it and retry at the next natural
-   boundary. Its failed-module list becomes the next to-do list.
+3. **Speculative builds run on idle capacity.** Batch shared edits, then start
+   one background `--walk` over the union of their dependents: it finds
+   breakage while the fix is small and leaves artifacts warm. Start it without
+   `--wait`; on a `DEFER_*` or `LIGHT_ONLY` refusal, skip it and retry at the
+   next natural boundary. Its failed-module list becomes the next to-do list.
 4. **Landing confirms; it does not discover.** The whole tree and full
    catalogue run once, on the landing candidate. If that build fails, build
    only the failed modules until they are green, then run it once more. A
@@ -325,7 +326,7 @@ gate someone is waiting on needs. Classify each build by who waits on it.
 
 A pass report states how long its agents were blocked on builds, holds or
 gates. The incidents these rules answer (2026-10-21 to 2026-11-19) are in this
-file's history before 2026-12-12.
+file's Git history before 2026-12-13.
 
 Bare `lake build`, MCP `lean_build`, `lean_profile_proof`, language-server
 dependency builds, and startup cache downloads are refused or disabled. The

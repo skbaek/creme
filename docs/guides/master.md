@@ -108,12 +108,13 @@ at green boundaries.
 Before removing historical prose from a current document, verify its exact
 prior bytes are committed and recoverable, and leave the immutable commit and
 repository-relative path, or a verified immutable archive pointer for non-Git
-evidence. Never compact away a reserved decision, open finding, unfulfilled
-condition, semantic limit, ownership boundary, the disposition of a failed
-attempt, or a caveat that qualifies current acceptance. Do not rewrite the
-authoritative event log, user intent, independent audits, or raw evidence to
-reduce reading cost. Private master data stays private; this rule never
-authorizes committing it.
+evidence; a mutable branch name or a client transcript is not enough. Never
+compact away a reserved decision, open finding, unfulfilled condition,
+semantic limit, ownership boundary, the disposition of a failed attempt, or a
+caveat that qualifies current acceptance. Do not rewrite the authoritative
+event log, user intent, independent audits, or raw evidence to reduce reading
+cost. Private master data stays private; this rule never authorizes
+committing it.
 
 Start with `python3 -m creme master stack list` and
 `python3 -m creme master digest --focused --human`; on a shared stack run

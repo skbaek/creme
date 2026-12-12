@@ -259,3 +259,82 @@ once written, and reuse remains within one host, user, and toolchain. Symlinks
 to mutable state and remote or cross-host stores do not satisfy that trust
 boundary. The build ledger uses Lake input hashes only to measure duplicate
 elaboration; it is performance state and never gate evidence.
+
+The sections below were moved verbatim from the execution guide on 2026-12-12.
+
+## Compiler thread choice
+
+Compiler threads are chosen for you: at probe time the build prices
+its stale set at each thread count from 2 up to the profile's
+`admission.max_build_threads` (automatic: half the logical cores) with the
+ordinary estimator, which sums that many of the largest module peaks, and runs
+the most threads whose priced need still fits what admission would grant right
+now (`need + admitted needs <= available - floor`). It never runs fewer than 2
+threads, never more than the evidence prices (an unproven default is not
+widened), and the ledger row and JSON summary record `threads` and
+`threads_source`. `--threads N` overrides the choice (`--threads 1` lowers
+compiler threads without changing admission).
+
+## Walk batching and retry order
+
+`--walk` builds the closure in one invocation if admitted, otherwise a
+sequence of owned units, imports first,
+then the targets. A `--wait` for the whole closure that runs out
+(`WAIT_TIMEOUT`) falls back to the walk too, so a closure that never fits is
+not waited on for the full wait and then refused. The stale set is grouped
+into waves of equal import height (modules of one wave never import each
+other), and each unit builds one batch of at most
+`max_build_threads x admission.walk_batch_factor` (default 4) modules of one
+wave, so Lake builds them in parallel within the unit's threads. Every unit is
+an ordinary owned build with its own probe, estimate, hold, watchdog, and
+ledger row, priced by the ordinary estimator on exactly its own stale set (the
+JSON summary's `priced_stale_modules` per unit shows it); no estimate is
+lowered for a batch. A module whose price is only a failed-attempt floor, or
+that a retracted attempt left unfinished, is built alone, so a floor never
+inflates a sibling batch. A batch is first asked for without waiting; if it is
+refused `LIGHT_ONLY`, `NEVER_FITS`, or `WAIT_TIMEOUT`, or the watchdog retracts
+it, it is split in half and each half retried, down to one module, which waits
+for admission and is re-queued once at its observed peak if retracted, exactly
+as a single-module unit always was. A refusal about another session's hold is
+waited out for the whole batch. The walk stops at the first unit that fails, is
+refused (single module), or retracts twice, naming the modules left unbuilt
+(siblings of a failed batch that Lake finished are built and restore instantly
+on the next run). A Luna Lean session may use the same walk: the plain
+form and `lake-build GOAL --walk [--wait N] -- MODULES` are the only build
+commands its broker approves by rule.
+
+## Language-server worker watchdog
+
+`python3 -m creme lean-mcp` runs the MCP server as its child, on the same
+stdio, and watches the `lean --worker` processes in that child's process tree.
+Those workers are the only processes it signals. Other sessions' workers, the
+`lean --server` and `lake serve` above them, and everything outside the tree
+are never touched. Each signal rechecks ancestry, command, and process start
+identity; unavailable identity grants no signalling authority. Linux and
+Darwin provide this capability; unsupported hosts remain in limited mode.
+It samples once per second and stops owned workers (SIGTERM, then SIGKILL
+one second later) in these cases:
+
+- **Ceiling.** The worker's footprint (the larger of RSS and the physical
+  footprint, which counts the compressed pages RSS omits) passes the
+  ceiling. The ceiling is `lsp_watchdog.worker_ceiling_gib` in the host
+  profile (an integer, 2–1024). By default it is two thirds of physical
+  memory, which is 16 GiB on a 24 GiB host.
+- **Aggregate ceiling.** The sum of owned workers' footprints passes the
+  host's aggregate emergency limit: physical RAM minus the 2 GiB admission
+  floor, bounded by the configured containment limit when present. The
+  largest verified owned worker is stopped even if host pressure telemetry
+  is unavailable. Foreign workers never enter the sum or the target set.
+- **Pressure.** The owned-build watchdog's critical signal holds for three
+  seconds: kernel pressure at warning or worse for 10 s, or swap growing by
+  1 GiB within 10 s; Linux also uses `MemAvailable` below the admission floor
+  and sustained memory PSI. The worker stopped is the largest verified owned
+  worker with positive memory usage. No 8 GiB exclusion applies: several
+  smaller workers can exhaust host memory together. The stop records aggregate
+  owned memory. After a pressure stop, the watchdog waits 30 s before judging
+  another worker. A healthy sample resets the pressure grace; unavailable
+  telemetry pauses it and cannot prove either recovery or sustained pressure.
+
+A stop writes an `lsp_worker` row to the build ledger (`exit` is the negated
+signal, `peak_rss_mib` the footprint that decided it). It also writes one
+`creme lean-mcp: stopped …` line to the server's stderr.

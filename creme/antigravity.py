@@ -12,8 +12,6 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from . import pseudo_broker as PB
-
 
 READ_ONLY_TOOLS = ("read_file", "view_file", "list_dir", "grep_search", "find_by_name", "finish")
 WRITE_TOOLS = ("write_to_file", "replace_file_content", "multi_replace_file_content", "sed_file", "edit_file", "write_file")
@@ -27,15 +25,27 @@ DEFAULT_FAMILY = "gemini-3.8-flash"
 # Provisional until the effort-ladder experiment (goal store reports/antigravity-effort-ladder-20260925.md) decides; user does not assume high is optimal.
 DEFAULT_EFFORT = "medium"
 EFFORTS = ("low", "medium", "high", "xhigh")
-XHIGH_FAMILIES = ("gemini-4-hydrogen", "gemini-4-neon")
 DEFAULT_BINARY = Path("~/.local/bin/agy")
 SETTINGS_ENV = "CREME_AGY_SETTINGS"
 BINARY_ENV = "CREME_AGY_BIN"
 RUNS_ENV = "CREME_ANTIGRAVITY_RUNS"
+LIBRARY_FIRST_RELATIVE = Path("templates/shared/library-first.md")
 
 
 class AntigravityError(RuntimeError):
     """A quota, record, or process failure that prevents a trustworthy run."""
+
+
+def _advertises_xhigh(family: str) -> bool:
+    """Whether the live model table (`config/live-models.json`) lists xhigh for this family."""
+    from .fit import FitError, load_live
+
+    try:
+        rows = load_live(Path(__file__).resolve().parents[1])
+    except FitError as exc:
+        raise ValueError(str(exc)) from exc
+    return any(row["harness"] == "antigravity" and row["model"] == family and "xhigh" in row["efforts"]
+               for row in rows)
 
 
 def resolve_model(model: str, effort: str) -> str:
@@ -48,18 +58,12 @@ def resolve_model(model: str, effort: str) -> str:
                 raise ValueError(
                     f"model {model!r} has effort {selected!r}, conflicting with effort {effort!r}"
                 )
-            if effort == "xhigh" and family not in XHIGH_FAMILIES:
+            if effort == "xhigh" and not _advertises_xhigh(family):
                 raise ValueError(f"model {family!r} does not advertise effort {effort!r}")
             return model
-    if effort == "xhigh" and family not in XHIGH_FAMILIES:
+    if effort == "xhigh" and not _advertises_xhigh(family):
         raise ValueError(f"model {family!r} does not advertise effort {effort!r}")
     return f"{model}-{effort}"
-
-
-def model_fit_option(model: str, effort: str) -> str:
-    """The model-fit option (`family/effort`) a run of this model and effort launches."""
-    resolved = resolve_model(model, effort)
-    return resolved[: -len("-" + effort)] + "/" + effort
 
 
 # Quota windows each pool reports in `agy /usage`. Argon's pool is weekly only.
@@ -688,7 +692,7 @@ def run(
     target_path = target_path.resolve()
     (run_dir / "brief.md").write_text(brief, encoding="utf-8")
     module_root = Path(__file__).resolve().parents[1]
-    prompt = ("Creme house rule:\n" + PB.library_first_text(module_root) + "\n\n" + brief) if write else brief
+    prompt = ("Creme house rule:\n" + (module_root / LIBRARY_FIRST_RELATIVE).read_text(encoding="utf-8").strip() + "\n\n" + brief) if write else brief
     (agents / "guard.py").write_text(GUARD_SCRIPT, encoding="utf-8")
     (agents / "guard.py").chmod(0o700)
     _write_json(agents / "guard.json", {
@@ -852,11 +856,6 @@ def format_summary(summary: dict) -> str:
         f"edited_paths={json.dumps(summary.get('edited_paths') or [])} commands_run={json.dumps(summary.get('commands_run') or [])}",
         f"last_message={summary.get('last_message')}",
     ]
-    fit = summary.get("model_fit")
-    if fit:
-        state = "captured" if fit.get("captured") else "NOT captured"
-        lines.append(f"model_fit episode={fit.get('episode_id')} {state} "
-                     f"usage_complete={fit.get('usage_complete')} {fit.get('error') or ''}".rstrip())
     prefix = "refused" if summary.get("verdict") == "REFUSED" else "reason"
     lines.extend(f"{prefix}: {reason}" for reason in summary.get("reasons") or [])
     lines.extend(f"warning: {warning}" for warning in summary.get("warnings") or [])

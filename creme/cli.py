@@ -33,10 +33,6 @@ from .host_wrappers import (
 from .profile import DEFAULT_RELATIVE_PROFILE, load, propose, with_host_name, write_reviewed
 from . import idle_workers
 from . import lsp_watchdog
-from . import luna_broker, luna_reserve
-from . import muse_cli
-from . import model_fit
-from . import model_fit_policy
 from . import goal_stack
 from . import goal_stack_store
 from . import host_comms
@@ -218,24 +214,6 @@ def cmd_host_guidance(arguments: argparse.Namespace) -> int:
     return 0 if checked.status in {"OK", "MISSING"} else 1
 
 
-def _luna_policy(arguments: argparse.Namespace) -> luna_reserve.Policy:
-    return luna_reserve.Policy(
-        min_remaining_percent=arguments.min_remaining_percent,
-        jitter_seconds=arguments.jitter_seconds,
-        discrimination_seconds=arguments.discrimination_seconds,
-        allow_regular_available=getattr(arguments, "allow_regular_available", False),
-    )
-
-
-def cmd_luna_reserve_status(arguments: argparse.Namespace) -> int:
-    code, report = luna_reserve.status(_luna_policy(arguments), module_root=ROOT)
-    if arguments.json:
-        _json(report)
-    else:
-        print(luna_reserve.format_status(report))
-    return code
-
-
 def cmd_antigravity_status(arguments: argparse.Namespace) -> int:
     min_percent = getattr(arguments, "min_remaining_percent", 5.0)
     try:
@@ -325,27 +303,6 @@ def cmd_antigravity_run(arguments: argparse.Namespace) -> int:
             else:
                 print(antigravity.format_summary(summary))
             return antigravity.EXIT_USAGE
-    fit = fit_dir = None
-    if getattr(arguments, "episode", None):
-        from . import model_fit, model_fit_adapters
-        fit_dir = Path(arguments.fit_dir).expanduser() if arguments.fit_dir else model_fit.default_dir(ROOT)
-        try:
-            fit = model_fit_adapters.binding(fit_dir, arguments.episode)
-            option = antigravity.model_fit_option(arguments.model, arguments.effort)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-            reason = f"model-fit episode {arguments.episode!r}: {exc}"
-        else:
-            reason = None
-            if fit["option"] != option and not arguments.override_reason:
-                reason = (f"episode {arguments.episode!r} proposes {fit['option']}; launching {option} "
-                          "needs --override-reason")
-        if reason:
-            summary = {"verdict": "REFUSED", "exit": antigravity.EXIT_USAGE, "run": "-", "reasons": [reason]}
-            if arguments.json:
-                _json(summary)
-            else:
-                print(antigravity.format_summary(summary))
-            return antigravity.EXIT_USAGE
     code, summary = antigravity.run(
         brief=brief,
         target=arguments.target,
@@ -357,235 +314,11 @@ def cmd_antigravity_run(arguments: argparse.Namespace) -> int:
         allow_commands=arguments.allow_command,
         lean_goal=arguments.lean_goal,
     )
-    if fit is not None and summary.get("run_dir"):
-        summary["model_fit"] = _antigravity_fit_capture(fit_dir, fit, summary["run_dir"],
-                                                        arguments.override_reason or "")
     if arguments.json:
         _json(summary)
     else:
         print(antigravity.format_summary(summary))
     return code
-
-
-def _antigravity_fit_capture(fit_dir: Path, fit: dict, run_dir: str, override_reason: str) -> dict:
-    """Record a finished run against its declared episode; never changes the run's verdict."""
-    from . import model_fit_adapters, model_fit_runtime
-    try:
-        receipt = model_fit_adapters.antigravity_run(run_dir, fit["episode_id"], fit["harness_version"],
-                                                     override_reason=override_reason)
-        store = model_fit_runtime.open_runtime(fit_dir)
-        try:
-            result = model_fit_runtime.submit(store, receipt)
-        finally:
-            store.close()
-    except Exception as exc:  # capture must never turn a finished run into a failure
-        return {"episode_id": fit["episode_id"], "captured": False, "error": str(exc)}
-    return {"episode_id": fit["episode_id"], "captured": result.get("status") == "applied",
-            "receipt_id": receipt["receipt_id"], "status": result.get("status"),
-            "error": result.get("error", ""), "usage_complete": receipt["usage_complete"]}
-
-
-def cmd_luna_reserve_run(arguments: argparse.Namespace) -> int:
-    overrides = list(arguments.overrides or [])
-    if arguments.brief == "-":
-        brief = sys.stdin.read()
-    else:
-        try:
-            brief = Path(arguments.brief).expanduser().read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            print(f"verdict=REFUSED exit={luna_reserve.EXIT_PREFLIGHT_REFUSED}\nrefused: cannot read brief: {exc}")
-            return luna_reserve.EXIT_PREFLIGHT_REFUSED
-    request = luna_reserve.RunRequest(
-        brief=brief,
-        workdir=Path(arguments.target).expanduser(),
-        effort=arguments.effort,
-        write=arguments.write,
-        timeout_seconds=arguments.timeout_seconds,
-        policy=_luna_policy(arguments),
-        overrides=overrides,
-        preflight_only=arguments.preflight_only,
-    )
-    code, summary = luna_reserve.run(ROOT, request)
-    if arguments.json:
-        _json(summary)
-    else:
-        print(luna_reserve.format_run(summary))
-    if code == luna_reserve.EXIT_ATTRIBUTION_FAILED:
-        print(luna_reserve.STOP_MESSAGE, file=sys.stderr)
-    return code
-
-
-def cmd_luna_reserve_audit(arguments: argparse.Namespace) -> int:
-    code, result = luna_reserve.audit_target(ROOT, arguments.target, _luna_policy(arguments))
-    if arguments.json:
-        _json(result)
-    else:
-        print(
-            f"verdict={result.get('verdict')} turns={result.get('turns')} "
-            f"models={result.get('turn_models')} snapshots={result.get('attributed_snapshots')}/"
-            f"{result.get('token_snapshots')} rollout={result.get('rollout')}"
-        )
-        print(f"reference={result.get('reference_source')}")
-        for line in (result.get("failures") or []) + (result.get("refusals") or []):
-            print(f"  {line}")
-    if code == luna_reserve.EXIT_ATTRIBUTION_FAILED:
-        print(luna_reserve.STOP_MESSAGE, file=sys.stderr)
-    return code
-
-
-def _read_brief(value: str) -> tuple[Optional[str], Optional[str]]:
-    if value == "-":
-        return sys.stdin.read(), None
-    try:
-        return Path(value).expanduser().read_text(encoding="utf-8"), None
-    except (OSError, UnicodeDecodeError) as exc:
-        return None, f"cannot read brief: {exc}"
-
-
-def _luna_print(arguments: argparse.Namespace, code: int, lines: list[str], record: dict) -> int:
-    if getattr(arguments, "json", False):
-        _json({"exit_code": code, **(record or {})})
-    else:
-        for line in lines:
-            print(line)
-    if code == luna_reserve.EXIT_ATTRIBUTION_FAILED:
-        print(luna_reserve.STOP_MESSAGE, file=sys.stderr)
-    return code
-
-
-def _luna_refused(arguments: argparse.Namespace, reason: str) -> int:
-    return _luna_print(arguments, luna_reserve.EXIT_PREFLIGHT_REFUSED,
-                       [f"verdict=REFUSED exit={luna_reserve.EXIT_PREFLIGHT_REFUSED}", f"refused: {reason}"], {})
-
-
-def cmd_luna_reserve_start(arguments: argparse.Namespace) -> int:
-    brief, error = _read_brief(arguments.brief)
-    if error:
-        return _luna_refused(arguments, error)
-    fit = None
-    if getattr(arguments, "episode", None):
-        from . import model_fit_adapters
-        directory = Path(arguments.fit_dir).expanduser() if arguments.fit_dir else model_fit.default_dir(ROOT)
-        fit = model_fit_adapters.binding(directory, arguments.episode)
-    code, lines, record = luna_broker.cmd_start(
-        ROOT, dict(os.environ), brief, arguments.target, arguments.write, arguments.effort, arguments.detail,
-        _luna_policy(arguments).__dict__, list(arguments.overrides or []), arguments.timeout_seconds,
-        lean=arguments.lean, model_fit=fit,
-    )
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_resume(arguments: argparse.Namespace) -> int:
-    code, lines, record = luna_broker.cmd_resume(
-        ROOT, dict(os.environ), arguments.thread, arguments.target, arguments.write, arguments.effort,
-        arguments.detail, _luna_policy(arguments).__dict__, list(arguments.overrides or []),
-        arguments.timeout_seconds, lean=arguments.lean,
-    )
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_send(arguments: argparse.Namespace) -> int:
-    if arguments.text is not None:
-        text = arguments.text
-    else:
-        text, error = _read_brief(arguments.brief or "-")
-        if error:
-            return _luna_refused(arguments, error)
-    steer = arguments.luna_action == "steer"
-    code, lines, record = luna_broker.cmd_simple(ROOT, dict(os.environ), "send", arguments.session,
-                                                  text=text, steer=steer)
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_session_op(arguments: argparse.Namespace) -> int:
-    extra = {}
-    if arguments.luna_action == "approve":
-        extra = {"approval": arguments.approval, "decision": arguments.decision}
-    code, lines, record = luna_broker.cmd_simple(ROOT, dict(os.environ), arguments.luna_action,
-                                                  arguments.session, **extra)
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_detail(arguments: argparse.Namespace) -> int:
-    code, lines, record = luna_broker.cmd_detail(ROOT, dict(os.environ), arguments.session, arguments.level)
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_wait(arguments: argparse.Namespace) -> int:
-    code, lines, record = luna_broker.cmd_wait(ROOT, dict(os.environ), arguments.session, arguments.timeout)
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_approve_builds(arguments: argparse.Namespace) -> int:
-    header_files = [filename for group in (arguments.header_file or []) for filename in group]
-    allowed = [name for group in (arguments.allow_removed or []) for name in group]
-    code, lines, record = luna_broker.cmd_approve_builds(
-        ROOT, dict(os.environ), arguments.session, arguments.header_base, header_files, allowed, arguments.timeout,
-    )
-    for line in lines:
-        print(line)
-    return code
-
-
-def cmd_luna_reserve_events(arguments: argparse.Namespace) -> int:
-    def emit(line: str) -> None:
-        print(line, flush=True)
-
-    return luna_broker.cmd_events(ROOT, dict(os.environ), arguments.session, arguments.follow, arguments.last,
-                                  arguments.since, emit, timeout=arguments.timeout)
-
-
-def cmd_luna_reserve_read(arguments: argparse.Namespace) -> int:
-    code, lines, record = luna_broker.cmd_read(ROOT, dict(os.environ), arguments.session, arguments.items,
-                                               arguments.lines)
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_list(arguments: argparse.Namespace) -> int:
-    code, lines, record = luna_broker.cmd_list(ROOT, dict(os.environ), arguments.limit)
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_shutdown(arguments: argparse.Namespace) -> int:
-    code, lines, record = luna_broker.cmd_shutdown(ROOT, dict(os.environ))
-    return _luna_print(arguments, code, lines, record)
-
-
-def cmd_luna_reserve_broker_serve(arguments: argparse.Namespace) -> int:
-    return luna_broker.serve_main(ROOT, arguments.instance)
-
-
-def _add_luna_refused_overrides(item: argparse.ArgumentParser) -> None:
-    for flag in luna_reserve.FORBIDDEN_OVERRIDE_FLAGS:
-        item.add_argument(flag, dest="overrides", nargs="?", action=_RefusedOverride, help=argparse.SUPPRESS)
-    item.set_defaults(overrides=[], collects_extra_overrides=True)
-
-
-class _RefusedOverride(argparse.Action):
-    """Record a forbidden Codex override so the run refuses it loudly."""
-
-    def __call__(self, parser, namespace, values, option_string=None):
-        recorded = list(getattr(namespace, self.dest, None) or [])
-        recorded.append(option_string if values is None else f"{option_string} {values}")
-        setattr(namespace, self.dest, recorded)
-
-
-def _add_luna_policy_arguments(item: argparse.ArgumentParser) -> None:
-    item.add_argument("--json", action="store_true", help="print the full JSON record")
-    item.add_argument(
-        "--min-remaining-percent", type=float,
-        default=luna_reserve.DEFAULT_MIN_REMAINING_PERCENT,
-        help="refuse below this remaining reserve share",
-    )
-    item.add_argument(
-        "--jitter-seconds", type=_positive, default=luna_reserve.DEFAULT_JITTER_SECONDS,
-        help="reset-time tolerance when attributing a token snapshot",
-    )
-    item.add_argument(
-        "--discrimination-seconds", type=_positive,
-        default=luna_reserve.DEFAULT_DISCRIMINATION_SECONDS,
-        help="minimum distance between reserve and regular reset times",
-    )
 
 
 def cmd_doctor(arguments: argparse.Namespace) -> int:
@@ -684,8 +417,6 @@ def cmd_master_start(arguments: argparse.Namespace) -> int:
         disk["alert"] = disk_headroom.alert_level(disk)
         result["disk"] = disk
         if disk["verdict"] == disk_headroom.OK:
-            if arguments.client == "claude":
-                result["claude_telemetry"] = _master_telemetry(start=True)
             result["attribution"] = _attribution_start(location, arguments)
         else:
             result["attribution"] = {"status": "deferred", "detail": "disk stop"}
@@ -2023,10 +1754,7 @@ def cmd_semaphore(arguments: argparse.Namespace) -> int:
             ))
         return _sem_result(*semaphore.master_renew(arguments.lease))
     if action == "master-release":
-        ok, detail = semaphore.master_release(force=arguments.force, reason=arguments.reason)
-        if ok:
-            detail += f"; claude telemetry {_master_telemetry(start=False).get('status')}"
-        return _sem_result(ok, detail)
+        return _sem_result(*semaphore.master_release(force=arguments.force, reason=arguments.reason))
     return _sem_result(False, f"unknown action: {action}")
 
 
@@ -2289,270 +2017,41 @@ def cmd_build_ledger(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def _model_fit_dir(arguments: argparse.Namespace) -> Path:
-    if arguments.dir:
-        return Path(arguments.dir).expanduser()
-    return model_fit.default_dir(ROOT)
+def cmd_fit(arguments: argparse.Namespace) -> int:
+    from datetime import datetime, timezone
 
+    from . import fit, profile, semaphore
 
-def cmd_claude_telemetry(arguments: argparse.Namespace) -> int:
-    from . import claude_telemetry
-
-    action = arguments.telemetry_action
-    if action == "serve":
-        claude_telemetry.serve(_model_fit_dir(arguments), arguments.port)
+    try:
+        rows = fit.load_live(ROOT)
+        if arguments.fit_command == "models":
+            print(fit.render_live(rows, arguments.harness))
+            return 0
+        fit_dir = Path(arguments.dir).expanduser() if arguments.dir else fit.default_dir(ROOT)
+        now = datetime.now(timezone.utc)
+        if arguments.fit_command == "show":
+            agent = fit.normalize_agent(arguments.agent) if arguments.agent else fit.reading_agent()
+            print(fit.show(fit_dir, rows, agent, now, arguments.task))
+            return 0
+        agent = fit.writing_agent()
+        if arguments.fit_command == "assess":
+            text = sys.stdin.read() if arguments.source == "-" else Path(arguments.source).expanduser().read_text(encoding="utf-8")
+            print(f"fit: assessment of {agent} written to {fit.assess(fit_dir, agent, text)}")
+            return 0
+        host = profile.load_host_name()
+        if not host:
+            raise fit.FitError("this host has no name in its profile; journals are kept per host")
+        entry = fit.log(
+            fit_dir, rows, agent=agent, host=host, now=now,
+            model=arguments.model, effort=arguments.effort, task=arguments.task,
+            verdict=arguments.verdict, harness=arguments.harness, trial=arguments.trial,
+            goal=arguments.goal, tokens=arguments.tokens, minutes=arguments.minutes,
+            felt=arguments.felt, note=arguments.note)
+        print("fit: logged " + json.dumps(entry, sort_keys=True))
         return 0
-    if action == "start":
-        result = claude_telemetry.start(_model_fit_dir(arguments), arguments.port)
-    elif action == "stop":
-        result = claude_telemetry.stop(arguments.port)
-    else:
-        result = claude_telemetry.status(arguments.port)
-    _json(result)
-    return 0 if result.get("status") != "failed" else 1
-
-
-def _master_telemetry(start: bool) -> dict:
-    """The Claude telemetry receiver follows the master lease; its failure never blocks the lease."""
-    from . import claude_telemetry
-
-    try:
-        if start:
-            return claude_telemetry.start(model_fit.default_dir(ROOT))
-        return claude_telemetry.stop()
-    except (OSError, model_fit.ModelFitError) as exc:
-        return {"status": "failed", "detail": str(exc)}
-
-
-def cmd_model_fit_episode(arguments: argparse.Namespace) -> int:
-    from . import model_fit_runtime as runtime
-    from . import model_fit_adapters as adapters
-    from . import model_fit_capture as capture
-    store = None
-    try:
-        directory = _model_fit_dir(arguments)
-        action = arguments.episode_action
-        request = {}
-        if arguments.from_file:
-            request = json.loads(sys.stdin.read() if arguments.from_file == "-" else
-                                 Path(arguments.from_file).expanduser().read_text())
-        if action == "snapshot":
-            result = capture.codex_snapshot(Path(request["path"]), request.get("previous"))
-        else:
-            store = runtime.open_runtime(directory)
-            if action == "configure":
-                result = runtime.configure(store, **request)
-            elif action == "refresh-codex":
-                result = runtime.refresh_codex(store)
-            elif action == "refresh-claude":
-                result = runtime.refresh_claude(store)
-            elif action == "prepare":
-                result = runtime.prepare(store, **request)
-            elif action in {"receipt", "accept"}:
-                for source in request.pop("codex_sources", []):
-                    receipt = adapters.codex_run(**source)
-                    request.setdefault("runs", []).append(receipt)
-                for window in request.pop("codex_master_windows", []):
-                    request.setdefault("master_segments", []).append(adapters.master_window(**window))
-                from .claude_telemetry import output_directory as claude_otel
-                for source in request.pop("claude_code_sources", []):
-                    source.setdefault("episode_id", request.get("episode_id"))
-                    source.setdefault("telemetry", str(claude_otel(directory)))
-                    request.setdefault("runs", []).append(adapters.claude_code_run(**source))
-                for window in request.pop("claude_code_master_windows", []):
-                    window.setdefault("telemetry", str(claude_otel(directory)))
-                    request.setdefault("master_segments", []).append(adapters.claude_master_window(**window))
-                for source in request.pop("antigravity_runs", []):
-                    source.setdefault("episode_id", request.get("episode_id"))
-                    request.setdefault("runs", []).append(adapters.antigravity_run(**source))
-                if action == "accept":
-                    request["kind"] = "accept"
-                result = runtime.submit(store, request)
-                if action == "accept" and request.get("episode_id"):
-                    result.update(runtime.closure(store, request["episode_id"]))
-            elif action == "mode":
-                result = runtime.set_mode(store, **request)
-            elif action == "cancel":
-                result = runtime.cancel(store, **request)
-            elif action == "table":
-                result = runtime.table(store, request["policy_id"])
-            elif action == "reconcile":
-                for record in request.get("broker_records", []):
-                    adapters.broker_capture(json.loads(Path(record).read_text()))
-                result = runtime.reconcile(store)
-            else:
-                result = runtime.health(store)
-        print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
-        return 0 if result.get("status") != "pending" else 3
-    except (OSError, ValueError, KeyError, TypeError, runtime.RuntimeError) as exc:
-        print(f"model-fit episode: {exc}", file=sys.stderr)
+    except (fit.FitError, semaphore.SemaphoreError, OSError) as exc:
+        print(f"fit: {exc}", file=sys.stderr)
         return 2
-    finally:
-        if store is not None:
-            store.close()
-
-
-def cmd_model_fit_validate(arguments: argparse.Namespace) -> int:
-    try:
-        directory = _model_fit_dir(arguments)
-    except model_fit.ModelFitError as exc:
-        print(f"model-fit: {exc}", file=sys.stderr)
-        return 2
-    errors, counts = model_fit.validate_dir(directory)
-    for name, tally in counts.items():
-        print(f"{name}: {tally['observations']} observations "
-              f"({tally['verified']} verified, {tally['unknown']} verdict unknown)")
-    for error in errors:
-        print(f"ERROR {error}")
-    print(f"model-fit validate {directory}: {'FAIL' if errors else 'OK'}")
-    return 1 if errors else 0
-
-
-def cmd_model_fit_init(arguments: argparse.Namespace) -> int:
-    try:
-        directory = _model_fit_dir(arguments)
-    except model_fit.ModelFitError as exc:
-        print(f"model-fit: {exc}", file=sys.stderr)
-        return 2
-    for client in model_fit.CLIENTS.values():
-        path = directory / f"{client.name}.md"
-        if path.exists():
-            print(f"kept {path}")
-            continue
-        model_fit.write_atomic(path, model_fit.skeleton(client))
-        print(f"created {path}")
-    return 0
-
-
-def cmd_model_fit_summarize(arguments: argparse.Namespace) -> int:
-    failed = False
-    for name in arguments.files:
-        errors = model_fit.summarize_file(Path(name).expanduser())
-        for error in errors:
-            print(f"ERROR {error}")
-        failed = failed or bool(errors)
-        print(f"{name}: {'FAIL' if errors else 'summary regenerated'}")
-    return 1 if failed else 0
-
-
-def cmd_model_fit_add(arguments: argparse.Namespace) -> int:
-    fields: dict[str, str] = {}
-    extracted: dict[str, Any] = {}
-    try:
-        if arguments.from_claude_transcript:
-            path = Path(arguments.from_claude_transcript).expanduser()
-            extracted = model_fit.claude_transcript_usage(path, arguments.since, arguments.until)
-            fields["source"] = str(path)
-            fields["run"] = path.stem
-        elif arguments.from_luna_session:
-            path = Path(arguments.from_luna_session).expanduser()
-            extracted = model_fit.luna_session_usage(path)
-            fields["source"] = str(path)
-            fields["run"] = path.name
-        elif arguments.from_muse_session:
-            path = Path(arguments.from_muse_session).expanduser()
-            extracted = model_fit.muse_session_usage(path)
-            fields["source"] = str(path)
-            fields["run"] = path.name
-        elif arguments.from_codex_rollout:
-            path = Path(arguments.from_codex_rollout).expanduser()
-            extracted = model_fit.codex_rollout_usage(path)
-            fields["source"] = str(path)
-            fields["run"] = path.stem
-    except (OSError, ValueError, KeyError) as exc:
-        print(f"model-fit: cannot read run record: {exc}", file=sys.stderr)
-        return 2
-    for key in ("tokens", "wall_time", "turns", "date"):
-        if extracted.get(key):
-            fields[key] = str(extracted[key])
-    fields.setdefault("retries", "0")
-    fields.setdefault("rework", "none")
-    fields.setdefault("failure_modes", "none")
-    for key in model_fit.FIELDS:
-        value = getattr(arguments, key, None)
-        if value is not None:
-            fields[key] = value
-    if extracted.get("model"):
-        print(f"run record: served model {extracted['model']}")
-    errors, ident = model_fit.add_observation(Path(arguments.file).expanduser(), fields, arguments.dry_run)
-    for error in errors:
-        print(f"ERROR {error}")
-    if errors:
-        return 1
-    for key in model_fit.FIELDS:
-        if key in fields:
-            print(f"- {key}: {fields[key]}")
-    print(f"{'would add' if arguments.dry_run else 'added'} {ident} to {arguments.file}")
-    return 0
-
-
-def _policy_error(exc: Exception) -> int:
-    print(f"model-fit: {exc}", file=sys.stderr)
-    return 2
-
-
-def cmd_model_fit_recommend(arguments: argparse.Namespace) -> int:
-    try:
-        if (_model_fit_dir(arguments) / "runtime" / "episodes-v2.sqlite3").exists():
-            raise model_fit_policy.PolicyError(
-                "episode selection is initialized; use model-fit episode prepare. "
-                "Legacy state is historical and is not a calibrated denominator.")
-        result = model_fit_policy.recommend(
-            _model_fit_dir(arguments), arguments.client, arguments.task_type,
-            arguments.default, arguments.now,
-        )
-    except (model_fit_policy.PolicyError, model_fit.ModelFitError) as exc:
-        return _policy_error(exc)
-    if arguments.json:
-        _json(result)
-    else:
-        print(f"use={result['option']} probe={'yes' if result['probe'] else 'no'} dispatch={result['dispatch_id']}")
-        print(f"reason: {result['reason']}")
-    return 0
-
-
-def cmd_model_fit_outcome(arguments: argparse.Namespace) -> int:
-    try:
-        result = model_fit_policy.outcome(
-            _model_fit_dir(arguments), arguments.client, arguments.dispatch_id,
-            arguments.verdict, arguments.tokens, arguments.now,
-        )
-    except (model_fit_policy.PolicyError, model_fit.ModelFitError) as exc:
-        return _policy_error(exc)
-    if arguments.json:
-        _json(result)
-    else:
-        print(f"event={result['event']} recommended={result['recommended']}")
-        if result["record_observation"]:
-            print(
-                "record: python3 -m creme model-fit add "
-                f"<model-fit-file> --task-type {result['task_type']} "
-                f"--option {result['option']} --verdict {result['verdict']}"
-            )
-    return 0
-
-
-def cmd_model_fit_set(arguments: argparse.Namespace) -> int:
-    try:
-        result = model_fit_policy.set_recommendation(
-            _model_fit_dir(arguments), arguments.client, arguments.task_type, arguments.option,
-        )
-    except (model_fit_policy.PolicyError, model_fit.ModelFitError) as exc:
-        return _policy_error(exc)
-    if arguments.json:
-        _json(result)
-    else:
-        print(f"recommended={result['recommended']} task_type={result['task_type']}")
-    return 0
-
-
-def cmd_model_fit_policy(arguments: argparse.Namespace) -> int:
-    try:
-        table = model_fit_policy.policy_table(_model_fit_dir(arguments), arguments.client)
-    except (model_fit_policy.PolicyError, model_fit.ModelFitError) as exc:
-        return _policy_error(exc)
-    print(table)
-    return 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -3037,7 +2536,7 @@ def parser() -> argparse.ArgumentParser:
     )
     master_acquire.add_argument(
         "--client",
-        help="claude, codex, muse, or human; detected from the process ancestry when omitted",
+        help="claude, codex, antigravity, or human; detected from the process ancestry when omitted",
     )
     master_acquire.add_argument("--note", required=True)
     master_acquire.add_argument("--lease", type=int, default=semaphore.MASTER_LEASE_SECONDS)
@@ -3122,82 +2621,32 @@ def parser() -> argparse.ArgumentParser:
     )
     build_ledger.set_defaults(func=cmd_build_ledger)
 
-    fit = commands.add_parser("model-fit", help="per-client model/effort fit tables in the goal store")
-    fit_commands = fit.add_subparsers(dest="fit_action", required=True)
-    episode = fit_commands.add_parser("episode", help="durable within-client episode selection and acceptance")
-    episode.add_argument("episode_action", choices=("configure", "refresh-codex", "refresh-claude", "prepare", "receipt", "accept", "mode", "cancel", "table", "reconcile", "health", "snapshot"))
-    episode.add_argument("--from", dest="from_file", metavar="JSON", help="structured request file, or - for stdin")
-    episode.add_argument("--dir", help="private model-fit directory; defaults to configured goal store")
-    episode.set_defaults(func=cmd_model_fit_episode)
-    fit_validate = fit_commands.add_parser("validate", help="validate every client table in DIR")
-    fit_validate.add_argument("dir", nargs="?", help=f"default: the goal store's {model_fit.TABLE_DIR}/")
-    fit_validate.set_defaults(func=cmd_model_fit_validate)
-    fit_init = fit_commands.add_parser("init", help="create missing client table skeletons in DIR")
-    fit_init.add_argument("dir", nargs="?")
-    fit_init.set_defaults(func=cmd_model_fit_init)
-    fit_summarize = fit_commands.add_parser("summarize", help="regenerate the derived summary of FILE")
-    fit_summarize.add_argument("files", nargs="+")
-    fit_summarize.set_defaults(func=cmd_model_fit_summarize)
-    fit_add = fit_commands.add_parser("add", help="append one master-verified observation and regenerate")
-    fit_add.add_argument("file", help="the client table, e.g. $GOAL_STORE/model-fit/claude-code.md")
-    fit_add.add_argument("--dry-run", action="store_true")
-    record = fit_add.add_mutually_exclusive_group()
-    record.add_argument("--from-claude-transcript", metavar="JSONL")
-    record.add_argument("--from-luna-session", metavar="DIR")
-    record.add_argument("--from-codex-rollout", metavar="JSONL")
-    record.add_argument("--from-muse-session", metavar="DIR",
-                        help="a `creme muse` session directory or one-shot run directory")
-    fit_add.add_argument("--since", metavar="ISO", help="Claude transcript: count only entries at or after this time")
-    fit_add.add_argument("--until", metavar="ISO", help="Claude transcript: count only entries at or before this time")
-    for key in model_fit.FIELDS:
-        fit_add.add_argument("--" + key.replace("_", "-"), dest=key)
-    fit_add.set_defaults(func=cmd_model_fit_add)
+    from . import fit as fit_kinds
 
-    fit_recommend = fit_commands.add_parser("recommend", help="recommend a model/effort and create a dispatch")
-    fit_recommend.add_argument("client")
-    fit_recommend.add_argument("task_type")
-    fit_recommend.add_argument("--default")
-    fit_recommend.add_argument("--dir")
-    fit_recommend.add_argument("--json", action="store_true")
-    fit_recommend.add_argument("--now", help=argparse.SUPPRESS)
-    fit_recommend.set_defaults(func=cmd_model_fit_recommend)
-
-    fit_outcome = fit_commands.add_parser("outcome", help="record the verified outcome of a dispatch")
-    fit_outcome.add_argument("client")
-    fit_outcome.add_argument("dispatch_id")
-    fit_outcome.add_argument("verdict", choices=("pass", "fail"))
-    fit_outcome.add_argument("--tokens", type=_nonnegative)
-    fit_outcome.add_argument("--dir")
-    fit_outcome.add_argument("--json", action="store_true")
-    fit_outcome.add_argument("--now", help=argparse.SUPPRESS)
-    fit_outcome.set_defaults(func=cmd_model_fit_outcome)
-
-    fit_set = fit_commands.add_parser("set", help="set a master recommendation override")
-    fit_set.add_argument("client")
-    fit_set.add_argument("task_type")
-    fit_set.add_argument("option")
-    fit_set.add_argument("--dir")
-    fit_set.add_argument("--json", action="store_true")
-    fit_set.set_defaults(func=cmd_model_fit_set)
-
-    fit_policy = fit_commands.add_parser("policy", help="show adaptive policy state")
-    fit_policy.add_argument("client")
-    fit_policy.add_argument("--dir")
-    fit_policy.set_defaults(func=cmd_model_fit_policy)
-
-    telemetry_parser = commands.add_parser(
-        "claude-telemetry", help="loopback receiver for Claude Code OpenTelemetry (model-fit usage)",
-    )
-    telemetry_commands = telemetry_parser.add_subparsers(dest="telemetry_action", required=True)
-    for name, text in (("serve", "receive OTLP/HTTP JSON on 127.0.0.1 (foreground)"),
-                       ("start", "start the receiver detached (master start does this)"),
-                       ("stop", "stop the recorded receiver (master-release does this)"),
-                       ("status", "report whether the receiver listens")):
-        telemetry_action = telemetry_commands.add_parser(name, help=text)
-        if name in ("serve", "start"):
-            telemetry_action.add_argument("--dir", help="model-fit directory (default: the goal store's)")
-        telemetry_action.add_argument("--port", type=_positive, default=4318)
-        telemetry_action.set_defaults(func=cmd_claude_telemetry)
+    choose = commands.add_parser("fit", help="model and effort selection: live models, dispatch journal, own assessment")
+    choose_commands = choose.add_subparsers(dest="fit_command", required=True)
+    choose_models = choose_commands.add_parser("models", help="print the shared table of live models and their efforts")
+    choose_models.add_argument("--harness")
+    choose_show = choose_commands.add_parser("show", help="print an agent's assessment and its last 30 days of dispatches")
+    choose_show.add_argument("--agent", help="default: the agent holding the master lease")
+    choose_show.add_argument("--task", choices=tuple(fit_kinds.TASKS), help="one task kind, with its recent notes")
+    choose_log = choose_commands.add_parser("log", help="record one returned dispatch in the master's own journal")
+    choose_log.add_argument("--model", required=True, help="a live model: id, name or alias")
+    choose_log.add_argument("--effort", required=True)
+    choose_log.add_argument("--task", required=True, choices=tuple(fit_kinds.TASKS))
+    choose_log.add_argument("--verdict", required=True, choices=fit_kinds.VERDICTS)
+    choose_log.add_argument("--harness", help="the harness the model ran in, for a pseudo-subagent; default: the master's own")
+    choose_log.add_argument("--trial", action="store_true", help="this setting was chosen to explore")
+    choose_log.add_argument("--goal", default="")
+    choose_log.add_argument("--tokens", type=int)
+    choose_log.add_argument("--minutes", type=float)
+    choose_log.add_argument("--felt", default="", choices=("",) + fit_kinds.FELT, help="the worker's own word for the setting")
+    choose_log.add_argument("--note", default="", help="required unless the verdict is clean")
+    choose_assess = choose_commands.add_parser("assess", help="replace the master's own assessment with FILE")
+    choose_assess.add_argument("--from", dest="source", required=True, metavar="FILE", help="Markdown file, or - for stdin")
+    for item in (choose_show, choose_log, choose_assess):
+        item.add_argument("--dir", help="model-fit directory; default: the configured goal store's")
+    choose.set_defaults(func=cmd_fit)
 
     antigravity_parser = commands.add_parser(
         "antigravity", help="bounded Antigravity (agy) pseudo-subagent runs",
@@ -3225,169 +2674,14 @@ def parser() -> argparse.ArgumentParser:
     antigravity_run.add_argument("--write", action="store_true", help="enable guarded writes and commands")
     antigravity_run.add_argument("--allow-command", action="append", default=[], metavar="REGEX")
     antigravity_run.add_argument("--lean-goal", metavar="GOAL")
-    antigravity_run.add_argument("--episode", help="predeclared model-fit episode; automatic capture")
-    antigravity_run.add_argument("--fit-dir", help="private model-fit directory (default: configured goal store)")
-    antigravity_run.add_argument("--override-reason", default="",
-                                 help="required when launching an option other than the episode's proposal")
     antigravity_run.add_argument("--json", action="store_true", help="print the full JSON record")
     antigravity_run.set_defaults(func=cmd_antigravity_run)
 
-    luna = commands.add_parser(
-        "luna-reserve",
-        help="guarded Codex Luna reserve (gpt-reserve) pseudo-subagent runs",
-    )
-    luna_commands = luna.add_subparsers(dest="luna_action", required=True)
-    luna_status = luna_commands.add_parser("status", help="zero-token reserve and regular bucket read")
-    _add_luna_policy_arguments(luna_status)
-    luna_status.set_defaults(func=cmd_luna_reserve_status)
-    luna_run = luna_commands.add_parser(
-        "run",
-        help="run one bounded brief on gpt-reserve with preflight and attribution audit",
-    )
-    _add_luna_policy_arguments(luna_run)
-    luna_run.add_argument("--brief", required=True, help="brief file, or - for stdin")
-    luna_run.add_argument(
-        "--target", required=True,
-        help="directory the brief is about; the only writable root in --write mode",
-    )
-    luna_run.add_argument(
-        "--effort", default=luna_reserve.DEFAULT_EFFORT,
-        help="reasoning effort: low, medium (default), high, xhigh, or max",
-    )
-    luna_run.add_argument(
-        "--write", action="store_true",
-        help="allow edits confined to --target (default is read-only)",
-    )
-    luna_run.add_argument(
-        "--timeout-seconds", type=_positive, default=luna_reserve.DEFAULT_TIMEOUT_SECONDS,
-    )
-    luna_run.add_argument(
-        "--preflight-only", action="store_true",
-        help="launch the isolated server and verify admission and isolation, then stop (no thread, no tokens)",
-    )
-    luna_run.add_argument(
-        "--allow-regular-available", action="store_true",
-        help="accepted but has no effect: the condition it guarded (reserve attribution with an "
-             "available regular bucket) was verified 2026-09-20; retained for compatibility",
-    )
-    _add_luna_refused_overrides(luna_run)
-    luna_run.set_defaults(func=cmd_luna_reserve_run)
-    luna_audit = luna_commands.add_parser("audit", help="re-audit a rollout path or thread id")
-    _add_luna_policy_arguments(luna_audit)
-    luna_audit.add_argument("target", help="rollout .jsonl path or Codex thread id")
-    luna_audit.set_defaults(func=cmd_luna_reserve_audit)
-
-    # Broker sessions: every command prints a few lines; see docs/guides/luna-reserve.md.
-    def session_parser(name: str, help_text: str) -> argparse.ArgumentParser:
-        item = luna_commands.add_parser(name, help=help_text)
-        item.add_argument("--json", action="store_true", help="print the full JSON record")
-        return item
-
-    def open_arguments(item: argparse.ArgumentParser) -> None:
-        _add_luna_policy_arguments(item)
-        item.add_argument("--write", action="store_true",
-                          help="allow edits confined to --target; approvals are routed to the master")
-        item.add_argument("--lean", metavar="GOAL",
-                          help="Lean mode (implies --write): --target must be the Jaune or Blanc .worktrees/GOAL; "
-                               "keeps only the tracked lean-lsp-mcp and winds GOAL down at every stop")
-        item.add_argument("--detail", default=luna_broker.DEFAULT_DETAIL, choices=luna_broker.DETAIL_LEVELS)
-        item.add_argument("--timeout-seconds", type=_positive, default=luna_reserve.DEFAULT_TIMEOUT_SECONDS,
-                          help="per-turn timeout; the broker interrupts a longer turn")
-        item.add_argument("--allow-regular-available", action="store_true",
-                          help="accepted but has no effect (verified 2026-09-20); retained for compatibility")
-        _add_luna_refused_overrides(item)
-
-    luna_start = luna_commands.add_parser("start", help="start a brokered session and its first turn; returns at once")
-    open_arguments(luna_start)
-    luna_start.add_argument("--episode", help="predeclared model-fit episode; automatic capture")
-    luna_start.add_argument("--fit-dir", help="private model-fit directory")
-    luna_start.add_argument("--brief", required=True, help="brief file, or - for stdin")
-    luna_start.add_argument("--target", required=True, help="directory the brief is about")
-    luna_start.add_argument("--effort", default=luna_reserve.DEFAULT_EFFORT, help="low, medium (default), high, xhigh, or max")
-    luna_start.set_defaults(func=cmd_luna_reserve_start)
-
-    luna_resume = luna_commands.add_parser("resume", help="attach a new brokered session to a recorded thread")
-    open_arguments(luna_resume)
-    luna_resume.add_argument("thread", help="Codex thread id")
-    luna_resume.add_argument("--target", help="defaults to the thread's recorded target")
-    luna_resume.add_argument("--effort", help="defaults to the thread's recorded effort")
-    luna_resume.set_defaults(func=cmd_luna_reserve_resume)
-
-    for name, help_text in (("send", "new turn when idle, steer when a turn is running"),
-                            ("steer", "steer the running turn only")):
-        item = session_parser(name, help_text)
-        item.add_argument("session")
-        item.add_argument("--text", help="message text (else --brief FILE, or stdin)")
-        item.add_argument("--brief", help="message file, or - for stdin")
-        item.set_defaults(func=cmd_luna_reserve_send)
-
-    for name, help_text in (("interrupt", "interrupt the running turn"),
-                            ("stop", "interrupt if needed, audit, close; records are kept")):
-        item = session_parser(name, help_text)
-        item.add_argument("session")
-        item.set_defaults(func=cmd_luna_reserve_session_op)
-
-    luna_approve = session_parser("approve", "answer a queued approval request")
-    luna_approve.add_argument("session")
-    luna_approve.add_argument("approval", help="approval id such as a1")
-    luna_approve.add_argument("decision", choices=luna_broker.DECISIONS)
-    luna_approve.set_defaults(func=cmd_luna_reserve_session_op)
-
-    luna_detail = session_parser("detail", "change the session's event detail level")
-    luna_detail.add_argument("session")
-    luna_detail.add_argument("level", choices=luna_broker.DETAIL_LEVELS)
-    luna_detail.set_defaults(func=cmd_luna_reserve_detail)
-
-    luna_wait = session_parser("wait", "block until the session is idle, needs attention, or ends")
-    luna_wait.add_argument("session")
-    luna_wait.add_argument("--timeout", type=_positive, default=540)
-    luna_wait.set_defaults(func=cmd_luna_reserve_wait)
-
-    luna_approve_builds = luna_commands.add_parser(
-        "approve-builds", help="opt-in: accept only the exact guarded Lean lake-build approvals",
-    )
-    luna_approve_builds.add_argument("session")
-    luna_approve_builds.add_argument("--header-base", metavar="REF")
-    luna_approve_builds.add_argument("--header-file", metavar="PATH", action="append", nargs="+")
-    luna_approve_builds.add_argument("--allow-removed", metavar="NAME", action="append", nargs="+")
-    luna_approve_builds.add_argument("--timeout", type=_positive, default=3600)
-    luna_approve_builds.set_defaults(func=cmd_luna_reserve_approve_builds)
-
-    luna_events = luna_commands.add_parser("events", help="the session's event feed at its detail level")
-    luna_events.add_argument("session")
-    luna_events.add_argument("--follow", action="store_true", help="keep printing until the session ends")
-    luna_events.add_argument("--last", type=_positive, default=20)
-    luna_events.add_argument("--since", type=int, default=0, help="only events after this sequence number")
-    luna_events.add_argument("--timeout", type=_positive, default=None)
-    luna_events.set_defaults(func=cmd_luna_reserve_events)
-
-    luna_read = session_parser("read", "the latest final message, or the last N thread items")
-    luna_read.add_argument("session")
-    luna_read.add_argument("--items", type=int, default=0, help="show the last N items (at most 50)")
-    luna_read.add_argument("--lines", type=_positive, default=20, help="final-message lines (at most 60)")
-    luna_read.set_defaults(func=cmd_luna_reserve_read)
-
-    luna_list = session_parser("list", "recorded sessions and the broker")
-    luna_list.add_argument("--limit", type=_positive, default=10)
-    luna_list.set_defaults(func=cmd_luna_reserve_list)
-
-    luna_shutdown = session_parser("shutdown", "stop every session and the broker")
-    luna_shutdown.set_defaults(func=cmd_luna_reserve_shutdown)
-
-    luna_serve = luna_commands.add_parser("broker-serve", help="internal: run the broker (started by clients)")
-    luna_serve.add_argument("--instance", required=True)
-    luna_serve.set_defaults(func=cmd_luna_reserve_broker_serve)
-
-    muse_cli.register(commands)
     attribution_cli.register(commands)
     return root
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     built = parser()
-    arguments, extra = built.parse_known_args(argv)
-    if extra:
-        if not getattr(arguments, "collects_extra_overrides", False):
-            built.error("unrecognized arguments: " + " ".join(extra))
-        arguments.overrides = list(arguments.overrides or []) + extra
+    arguments = built.parse_args(argv)
     return int(arguments.func(arguments))

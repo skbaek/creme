@@ -374,19 +374,6 @@ class ClientSurfaceTest(unittest.TestCase):
         self.assertIn("experimental and not a v0.1 acceptance-supported client", discovery)
         self.assertIn("retained experimental compatibility", acceptance)
 
-    def test_muse_is_documented_but_not_acceptance_supported(self) -> None:
-        discovery = (ROOT / "docs/client-discovery.md").read_text(encoding="utf-8")
-        self.assertIn("## Muse disposition", discovery)
-        self.assertIn("Muse is **experimental and not a v0.1 acceptance-supported client**", discovery)
-        self.assertIn("| Muse |", discovery)
-        self.assertIn("muse-bin-", discovery)
-        self.assertIn("setup.md#muse-sessions", discovery)
-        acceptance = (ROOT / "acceptance/client-discovery.md").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("## Muse positive control", acceptance)
-        self.assertIn("| Muse |", acceptance)
-
     def test_first_machine_setup_is_public_and_self_contained(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         setup = (ROOT / "docs/setup.md").read_text(encoding="utf-8")
@@ -422,45 +409,34 @@ class ClientSurfaceTest(unittest.TestCase):
         self.assertIn("project whose primary folder is Jaune or Blanc", setup)
         self.assertIn("public-only acceptance run", setup)
         self.assertIn("Plans is not the method authority", setup)
-        self.assertIn("muse --version", setup)
-        self.assertIn("### Muse sessions", setup)
-        self.assertIn("CREME_MASTER_SESSION_ID=$(uuidgen) muse --disable-sandbox", setup)
-        self.assertIn("function musec", setup)
-        self.assertIn("musec() {", setup)
         self.assertNotIn("~/elanc", setup)
         self.assertNotIn("/" + "Users" + "/", setup)
         self.assertNotRegex(setup, r"/home/[^/]+/")
 
     def test_briefs_guide_keeps_model_effort_contract(self) -> None:
-        guide = (ROOT / "docs/guides/briefs.md").read_text(encoding="utf-8")
+        guide = " ".join(
+            (ROOT / "docs/guides/briefs.md").read_text(encoding="utf-8").split()
+        )
         for required_concept in (
+            "hardest non-delegable judgment",
+            "Never fall back silently to a client default",
             "Recommended lead configuration",
-            "required but advisory",
-            "The six-selector model",
-            "The intelligence ceiling",
-            "not a sixth intelligence rung",
-            "automatic multi-agent orchestration",
-            "Ultra: Max reasoning with automatic task delegation",
-            "recheck its effective lead effort at launch",
-            "client-visible model name",
-            "https://learn.chatgpt.com/docs/models",
-            "https://developers.openai.com/api/docs/guides/latest-model",
+            "escalate effort before model",
+            "raise effort within the same model one rung at a time",
+            "is not a higher effort",
+            "Pass `model` explicitly",
+            'fork_turns="none"',
         ):
             self.assertIn(required_concept, guide)
-        self.assertNotIn(
-            "Extra-High-class lead reasoning plus automatic", guide
-        )
-        for model in ("Astra", "Sol", "Luna", "Fable", "Opus", "muse-spark"):
-            self.assertIn(model, guide)
-        for selector in (
-            "Light",
-            "Medium",
-            "High",
-            "Extra High",
-            "Max",
-            "Ultra",
-        ):
-            self.assertIn(selector, guide)
+        # Model names live in one place, the shared live table, which the
+        # guide points to and which marks the tiers the sizing rule uses.
+        self.assertIn("(model-selection.md#live-models)", guide)
+        from creme import fit
+
+        tiers = {(row["harness"], row.get("tier")) for row in fit.load_live(ROOT)}
+        for client in ("claude", "codex"):
+            for tier in ("standard", "frontier"):
+                self.assertIn((client, tier), tiers)
 
     def test_lean_task_wind_down_is_part_of_the_execution_contract(self) -> None:
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")

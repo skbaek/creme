@@ -9,24 +9,20 @@ is the master's job, is pre-authorized by master entry, and is not surfaced to
 the user unless the master needs a decision only the user can make.
 
 The master is a **role over durable state, not a session**. Sessions die,
-compact, and change client. The state lives in files any client can read, and
-the session is a view onto it. A new session becomes the master by reading
-that state and taking the lease; the previous one stops being the master by
-writing its state and releasing the lease. Exactly one holds the lease at a
-time, and the launcher enforces that.
+compact, and change client; the state lives in files any client can read. A
+new session becomes the master by reading that state and taking the lease, and
+the previous one stops by writing its state and releasing the lease. Exactly
+one holds the lease at a time, and the launcher enforces that.
 
 The named goal, the sibling gate catalogues, and the
-[execution guide](execution.md) (the Lean, build, and evidence contract) keep
-their authority. This guide adds the
-layer above them: who may act without asking, what must be written down, and
-how the work is checked when nobody is reading reports.
+[execution guide](execution.md) keep their authority. This guide adds who may
+act without asking, what must be written down, and how the work is checked
+when nobody is reading reports.
 
 ## Durable state
 
-The master-session record always lives at `$GOAL_STORE/master/`.
-`$GOAL_STORE` is a logical name here: Creme resolves its real path from the
-ignored host profile, so the record never has to contain the path needed to
-find itself. There is no repository-relative or home-directory fallback. If
+The master-session record always lives at `$GOAL_STORE/master/`; Creme
+resolves the real path from the ignored host profile. There is no fallback: if
 no goal store is configured, persistent master mode is unavailable.
 
 The entire `master/` subtree is host-local runtime state. If the goal store is
@@ -43,7 +39,7 @@ local. The record contains:
 | `master/.record.lock` | the private transaction lock | Creme's record writer |
 | `master/events.jsonl` | authoritative append-ordered `master`, `goal`, `merge`, `decision`, `procedure`, `audit`, and `note` events | authenticated master through Creme |
 | `master/board.json` | deterministic projection of the validated event log | authenticated master through Creme |
-| `master/intent/` | one statement per programme of what the user wants, in the user's words | **the user** |
+| `master/intent/standing-rulings.md` | the user's standing rulings that have no other home yet, quoted; `intent/archive/` holds older statements | master, quoting the user |
 | `master/briefs/` | worker briefs the master writes when a full goal document is not worth it | master |
 | `master/audits/` | independent audit reports and the findings register | auditor; master may mark a finding addressed |
 
@@ -58,38 +54,21 @@ events refuse. The board projects no goal queue after adoption. The digest
 reads the canonical stack and preserves open decisions and findings from the
 log. Missing or invalid stack state fails closed, with no historical fallback.
 
-Creme commits an event before rewriting its board under the record lock; the
-next authenticated writer repairs a crash-left stale board. Stack mutations
-use that same lock and lease authority, with their own recoverable publication
-journal and archived receipts. Detailed goal documents, state briefs, reports
+Detailed goal documents, state briefs, reports
 and evidence remain valid artifacts referenced by stack entries.
 The tracked [generic runtime layout](../../templates/master-runtime/README.md)
 documents this shape without containing a host record.
 
-Every record directory is mode `0700`; every record file is mode `0600`.
-Files written by a client tool often start `0644`: the lease holder's
-`master event` tightens owned record files and directories under the
-record lock (never loosening, never following a symlink, never touching a
-foreign-owned node) and lists them in `modes_normalized`, while read-only
-commands refuse with the offending path, its mode, and the `chmod` that
-fixes it.
+Record directories are mode `0700` and record files `0600`. The lease
+holder's `master event` tightens owned ones and lists them in
+`modes_normalized`; read-only commands refuse with the offending path and the
+`chmod` that fixes it. A record that still holds pre-master legacy nodes
+refuses every read and names the fix.
 
-The one-time pre-master legacy migration is retired. A record that still
-holds its `migration.json`, `migration-backups/`, `board.md`, `log.md`, or
-`observations.md` refuses every read and names the fix:
-`python3 -m creme master retire-migration --apply`, run as master, verifies
-those nodes, copies them into `$GOAL_STORE/master-archive/legacy-migration-DATE/`
-(ignored, `0700`/`0600`, with a SHA-256 manifest), removes them from the
-record, and records a `procedure` event binding the manifest digest.
-`master restore-migration NAME --apply` copies them back byte for byte; a
-restored record is readable only by a Creme checkout that still carries the
-migrator (`1cc5c48` or earlier). While any legacy node remains, this code
-refuses every record read, so a host that still has them runs the retirement
-(from a checkout that has the command) before merging or pulling this code.
-
-Transaction and lock-order internals of the record writer are
-in [the record internals](../maintainer/master-record.md); an operating master
-needs only the supported commands above and their refusals.
+Writer ordering, the retirement transaction, lease identity, and the
+reconciliation readings are in
+[the record internals](../maintainer/master-record.md); an operating master
+needs only the supported commands and their refusals.
 
 Nothing the next master on this host needs may live only in a client's
 transcript, memory directory, session title, or terminal scrollback. A
@@ -98,76 +77,55 @@ commands belong in the separately ignored `.creme/host-guidance.md`; the
 ignored host profile and semaphore state remain bootstrap/runtime
 infrastructure rather than part of the master record.
 
-The record is the **locus of continuity**. A master session is ephemeral by
-design: it is a view onto the record, and the test of the record is that a
-fresh session of any client on the same host can continue from it alone, with
-nothing reconstructed from a predecessor's memory. That test is run as the
-handoff rehearsal below and as the `continuity` audit kind.
+The test of the record is that a fresh session of any client on the same host
+can continue from it alone, with nothing reconstructed from a predecessor's
+memory. That test is run as the handoff rehearsal below and as the
+`continuity` audit kind.
 
 ## Compact continuity
 
-Keep current state as a replacement summary, not an accumulating transcript.
-At each green checkpoint, replace superseded status and next-step prose rather
-than prepending another dated account. The current state must carry the active
-objective, exact source/worktree/branch, accepted evidence, unresolved outcomes,
-open decisions and findings, ownership, and next coherent unit. A completion
-report maintains one condition-to-evidence table; it need not replay the work.
-
-Keep detailed commands and terminal verdicts in the evidence artifact, with a
-short result and exact pointer in the state/report. Record a fact once in its
-canonical owner and refer to it from other surfaces. Stack entries carry short checkpoint/next fields and a state/report pointer,
-not a copy of the whole report. Use `master stack update` at green boundaries.
+Keep current state as a replacement summary, not an accumulating transcript:
+at each green checkpoint, replace superseded status and next-step prose. The
+current state carries the active objective, the exact source/worktree/branch,
+accepted evidence, unresolved outcomes, open decisions and findings,
+ownership, and the next coherent unit. Record a fact once in its canonical
+owner and point to it from other surfaces. Stack entries carry short
+checkpoint/next fields and a state/report pointer; use `master stack update`
+at green boundaries.
 
 Before removing historical prose from a current document, verify its exact
-prior bytes are committed and recoverable. Leave the immutable commit and
-repository-relative path (retrieve with `git show COMMIT:PATH`), or a verified
-immutable archive pointer for non-Git evidence. A mutable branch name or a
-client transcript is not enough. Preserve the disposition of failed attempts
-and any caveat that qualifies current acceptance in the current summary.
-Never compact away a reserved decision, open finding, unfulfilled condition,
-semantic limit, or ownership boundary. Do not rewrite the authoritative event
-log, user intent, independent audits, or raw evidence to reduce reading cost.
-Private master data stays private; this rule never authorizes committing it.
+prior bytes are committed and recoverable, and leave the immutable commit and
+repository-relative path, or a verified immutable archive pointer for non-Git
+evidence; a mutable branch name or a client transcript is not enough. Never
+compact away a reserved decision, open finding, unfulfilled condition,
+semantic limit, ownership boundary, the disposition of a failed attempt, or a
+caveat that qualifies current acceptance. Do not rewrite the authoritative
+event log, user intent, independent audits, or raw evidence to reduce reading
+cost. Private master data stays private; this rule never authorizes
+committing it.
 
 Start with `python3 -m creme master stack list` and
 `python3 -m creme master digest --focused --human`; on a shared stack run
 `python3 -m creme master stack sync` first (reads never fetch), and use
-`--mine` to see this host's work. The stack lists all live
-goals in their explicit order. The digest preserves that order, bounds prose
-previews, and lists every open decision/finding ID. `master stack next`
-selects active work first, otherwise the first ready goal without dependencies;
-it does not start or preempt work. Follow the displayed continuation command
-to page goals. Retrieve an exact full record with `master digest --goal ID`,
-`--decision ID`, or `--finding ID` (prefix each with `python3 -m creme`). The
-original unfiltered JSON digest remains available for existing consumers.
-
-Retrieve the complete records for selected goals and every open decision/finding
-before allocation. Explicit
-omission counts and truncation markers are navigation cues, not permission to
-ignore obligations. Read the named goal/brief and applicable authorities in
-full; retrieve historical artifacts only when an unresolved question needs
-them. Avoid dumping all of board.json or replaying every completed goal on
-ordinary re-entry. No summary grants lease authority or replaces gate evidence.
-
-Use the normal checkpoint and handoff review to maintain this discipline;
-do not add a word-count gate or a separate summarization campaign. Concision
-serves quality: keep necessary details even when they exceed a preferred size.
-A worker return should state what changed since its last checkpoint, the
-condition/evidence result, unresolved issues and next step. The durable report
-supplies the complete evidence rather than being copied into each message.
+`--mine` to see this host's work. `master stack next` selects active work
+first, otherwise the first ready goal without dependencies; it does not start
+or preempt work. Retrieve an exact full record with `master digest --goal ID`,
+`--decision ID`, or `--finding ID` (prefix each with `python3 -m creme`), and
+retrieve the complete records for selected goals and every open
+decision/finding before allocation: omission counts and truncation markers
+are navigation cues, not permission to ignore obligations. No summary grants
+lease authority or replaces gate evidence.
 
 ## Master entry: master or reader
 
-A session launched with Creme as its project does not enter the role on its
-own. Unconditional start-up reads and a lease attempt cost every session
-tokens, and most sessions never need the role. A session therefore runs this
-protocol only when the user explicitly directs it to start as master. Until
-then it is an ordinary session with a reader's limits: it may read anything,
-run light analysis, converse, and do what the user asks, but it must not write
-under `master/`, merge or push a default branch, spawn workers, or take goal
-holds for heavy work. If a request needs one of those, it says so and asks
-whether to enter as master; it never enters unasked. Workers, including
-pseudo-subagents a master dispatches, never run this protocol.
+A session runs this protocol only when the user explicitly directs it to
+start as master. Until then it is an ordinary session with a reader's limits:
+it may read anything, run light analysis, converse, and do what the user asks,
+but it must not write under `master/`, merge or push a default branch, spawn
+workers, or take goal holds for heavy work. If a request needs one of those,
+it says so and asks whether to enter as master; it never enters unasked.
+Workers, including pseudo-subagents a master dispatches, never run this
+protocol.
 
 On the user's direction to start as master, the session runs:
 
@@ -180,9 +138,9 @@ On the user's direction to start as master, the session runs:
    master entry for recovery, and pauses dispatch and disk-writing work. Report
    the binding volume and free space to the user. See
    [WSL disk protection](wsl-disk.md).
-2. Read `master/README.md`, the bounded validated continuity digest, every
-   current file in `master/intent/` (not `intent/archive/`, which holds
-   fulfilled session directives), and the open findings in `master/audits/`.
+2. Read `master/README.md`, the bounded validated continuity digest,
+   `master/intent/standing-rulings.md`, and the open findings in
+   `master/audits/`.
    Retrieve full selected goal records and all open decisions/findings using
    the digest's exact lookup/pagination instructions. Follow the current state
    and report pointers; use raw board/event history only for a specific unresolved
@@ -197,10 +155,7 @@ On the user's direction to start as master, the session runs:
    reconciliation, and on a new acquisition starts the one detached heartbeat
    itself; do not start another. On a host that adopted
    [commit attribution](attribution.md) it also publishes the session start
-   and any journal a predecessor left (`attribution` in its output). For `--client claude` it also starts the
-   loopback Claude Code telemetry receiver (`creme claude-telemetry`) that
-   model-fit needs for subagent output tokens; `semaphore master-release`
-   stops it. It never runs as a login item. Verify a renewal in
+   and any journal a predecessor left (`attribution` in its output). Verify a renewal in
    `.semaphore/state/log.jsonl`, since some managed tool sandboxes reap
    detached children.
    - `status: master`, `mode: acquired` or `taken-over`: this session is a
@@ -228,39 +183,22 @@ On the user's direction to start as master, the session runs:
    Message contents stay in the private goal store; never quote them in a
    public repository ([privacy](host-comms.md#privacy)).
 
-Reconciliation reads worktree/branch/checkpoint fields of live stack goals
-that declare a worktree (legacy board goals only before adoption; on a shared
-stack only worktrees qualified with this host's name, since other hosts'
-worktrees are unverifiable here), and both
-readings are deliberately narrow. A checkpoint field that is exactly one object
-name is asserted as a commit claim; any other checkpoint is prose, and only the
-full object names it cites are asserted, each against every configured
-repository, because prose names no repository. Prose that cites no full object
-name makes no ref claim and produces no row: an abbreviation, a 32-hex event id,
-a content digest, `0x` data, and a name glued to a neighbouring word are not
-ref claims. Entry never fails because reality is drifted: when the observed
-discrepancies exceed one event's row cap, the recorded `reconciliation` opens
-with a census row (`master-record` / `inaccessible-fact`, subject
-`reconciliation-census`) stating the observed total and every repository/kind count,
-followed by a representative selection carrying at least one row of every
-observed group. The census total, not the number of recorded rows, is what was
-observed.
+Reconciliation asserts only what the stack states exactly: this host's
+worktrees, and the full commit names a checkpoint cites. Entry never fails
+because reality has drifted. When the discrepancies exceed one event's row
+cap, the recorded `reconciliation` opens with a census row whose totals, not
+the number of rows after it, are what was observed.
 
-The user's rule is therefore simple: at most one session does agentic work at
-a time. To replace the master, wind it down or close its tab, then open a new
-session from `~/creme` with whichever client and direct it to start as master.
-Auditor sessions are launched from outside `~/creme` and never run this
-protocol.
-
-The launch shape is client-specific — `claude` or `muse` from `~/creme`, or the Codex
-project whose primary folder is Creme — and is documented in
-[client discovery](../client-discovery.md). The protocol above is not.
+At most one session does agentic work at a time. To replace the master, wind
+it down or close its tab, then open a new session from `~/creme` with
+whichever client and direct it to start as master. Auditor sessions are
+launched from outside `~/creme` and never run this protocol. The launch shape
+of each client is in [client discovery](../client-discovery.md).
 
 ## The lease
 
-The lease is a fourth kind of semaphore record, kept in `master.json` beside
-the hold state under the same mutex. It charges no memory and never affects
-admission; it exists only so that two masters cannot coexist.
+The lease exists only so that two masters cannot coexist. It charges no
+memory and never affects admission.
 
 ```sh
 ~/creme/.semaphore/semaphore master-acquire --client codex --note "..." [--lease SECS]
@@ -270,37 +208,16 @@ admission; it exists only so that two masters cannot coexist.
 ~/creme/.semaphore/semaphore status        # prints the master: line
 ```
 
-- **Live** means the lease window has not passed and any available holder
-  liveness evidence has not failed. The holder is matched by an opaque
-  adapter-supplied session digest when available, otherwise by its discovered
-  task-scoped client process. A Codex Desktop app pid is shared and is never
-  task identity. Raw session identifiers are never written to disk or logs.
-  Codex compatibility identity combines both session and thread aliases.
-  Renew at every event and keep the background heartbeat running.
-- A live `master-acquire` by that strictly matched holder is idempotent. It
-  reports that the lease is already held and leaves the acquisition id, holder
-  label, note, lease duration, and renewal timestamps unchanged. The existing
-  holder uses `master-renew` for renewal. An unnecessary `--take-over` from
-  that same live holder has the same idempotent result and records no takeover.
-  A different or unverifiable caller is still refused, including another task
-  in the same desktop application or a replacement process presenting the old
-  task identity.
+- **Live** means the lease window has not passed and the holder's liveness
+  evidence has not failed. A live `master-acquire`, with or without
+  `--take-over`, from that same holder changes nothing and reports that the
+  lease is already held; any other caller is refused. Renew at every event and
+  keep the background heartbeat running.
 - **Lapsed** means the window passed but the client process is still alive:
   a master that stopped renewing, or a tab nobody wound down.
   `master-acquire` refuses and says so.
 - **Stranded** means the client process is gone, or the window passed and
-  process liveness is unavailable. A matching session digest lets a still-live
-  holder recover after system sleep; a different session cannot renew or
-  release merely by naming the same client. `status` prints the take-over
-  command.
-- On Linux and Darwin, acquisition can record Codex's existing process-lifetime
-  arg0 lock. Full application exit releases that kernel lock, so a new session
-  can take over immediately even when both sandboxes call their client PID 1.
-  A held lock does not prove an individual task lives: closing one tab while
-  the application survives keeps the bounded fallback below. Missing or denied
-  witness discovery retains that fallback. No new daemon or host permission
-  is required; the adapter probes the original lock read-only on the shared
-  local filesystem.
+  process liveness is unavailable. `status` prints the take-over command.
 - Before every write to the record, merge, push, or worker spawn, the master
   runs `master-renew`. A refusal means it has been superseded: stop, write
   nothing, and tell the user.
@@ -309,34 +226,15 @@ admission; it exists only so that two masters cannot coexist.
   sanctioned recovery; editing `master.json` is not.
 - `master-release` from the holding session is the normal end. From any other
   session it succeeds only against a lapsed or stranded lease.
-- Heartbeat startup is authenticated before recorded holder data can be
-  adopted. A foreground starter must match the holder directly. A detached
-  parent first does the same, then sends a random one-time capability to the
-  child through an inherited stdin pipe; only a short-lived digest and expiry
-  are persisted under the mutex, and consumption is atomic. With process discovery denied,
-  an explicitly supplied task-owned neutral listener lets it stop when the task
-  closes and recover within one heartbeat slice after wake. The Codex Desktop
-  app-tools pipe is app-global and does not qualify. Without a task-scoped
-  process or listener, the helper self-renews only twice and never more than
-  3,000 seconds after the last verified direct holder activity, then waits
-  passively for another direct renewal. A helper cannot advance that absolute
-  anchor; a matching holder can recover directly after any sleep and reset it.
-  At the standard 1,500/1,800-second settings an orphan therefore becomes
-  take-overable within 4,800 seconds of the last direct activity. After
-  consuming its capability the child is bound to the exact random lease id
-  and stops on a successor. Child argv contains neither value and never raw
-  session identity or a liveness path. The persisted lease id is an
-  acquisition binding, not authority to start a heartbeat.
-
-Schema-1 through schema-3 records remain readable without changing ownership
-or timestamps. They cannot acquire a process witness retroactively. During
-the schema-4 upgrade, release/reacquire once to establish the witness and the
-combined Codex alias digest. An old alias digest is not accepted as proof of
-the new identity: if the old holder already ended, use expiry plus take-over
-or the existing reasoned force-release recovery; never edit lease state.
+- A heartbeat whose session has gone stops renewing by itself. At the standard
+  1,500/1,800-second settings an abandoned lease becomes take-overable within
+  4,800 seconds of the holder's last direct activity.
 
 Every transition writes one row to the semaphore log with the holder's
-client, pid, and note, so a disputed lease can be read back.
+client, pid, and note, so a disputed lease can be read back. How a holder is
+identified, how the heartbeat is authenticated, the Codex process witness, and
+the older lease schemas are in
+[the lease internals](../maintainer/master-record.md#lease-internals).
 
 ## Winding down
 
@@ -396,25 +294,20 @@ effort for its hardest non-delegable judgment, preferring the standard model
 and escalating effort within it before reaching for the frontier one, as
 [the briefs guide](briefs.md) describes; that guide holds the brief contract
 and the model-and-effort ladder the goal document no longer carries.
-Use the [episode model-fit workflow](model-fit.md) when sizing workers:
-`model-fit episode prepare` records the ordinary brief before dispatch, and one
-normal master acceptance joins actual run/usage evidence with verified work.
-Broker tasks carry `--episode`; native tasks use combined acceptance adapters.
-Read `table`/`health` for compact evidence and gaps. Legacy narrative exceptions
-at `$GOAL_STORE/model-fit/<client>.md` are historical, never statistical
-denominators; workers never accept themselves.
+Read your own dispatch record before choosing and log each returned dispatch,
+as [model selection](model-selection.md) describes.
 
 Workers are native by default: a master uses its own client's subagents, and
 when that client's tokens run low the master winds down and a session of
-another client continues as master through the usual handoff. Pseudo-subagents
-of another vendor ([Muse](muse.md), [Antigravity](antigravity.md),
-[Luna reserve](luna-reserve.md)) serve only read-only work: hostile review at
-decision points, recon, and plan critique, where cross-vendor calls need no
-approvals and add model diversity. Prefer them for such work whenever they
-cost little, for example light routine reading by a fast model; write and Lean
-work does not go to them;
-their approval and verification overhead outweighed the saving (user decision
-2026-11-10, after `$GOAL_STORE/reports/pseudo-subagent-eval-v1.md`).
+another client continues as master through the usual handoff. Every client's
+own models make capable masters and workers, so a pseudo-subagent, another
+provider's model run through [Antigravity](antigravity.md), is only for a
+special task that specifically calls for a foreign model. The master judges
+when a task does. The typical case is an independent review, of a candidate or
+of a plan, by a model family other than the author's. It is never a way to
+save tokens or a fallback when the client is busy: ordinary recon, reading,
+writes and Lean work stay with native workers (user decisions 2026-11-10,
+2026-12-12 and 2026-12-13).
 
 A worker dies with the master. It therefore checkpoints to Git and its state
 brief at every green boundary, so that a successor master can respawn it from
@@ -426,14 +319,8 @@ the goal store, and never a merge or implicit publication. It never writes
 under `master/`. It reports twice: in files — commits on its branch, a state
 brief, a report, evidence — and in its return value to the master.
 
-Master liveness monitoring follows the client-specific protocol in
-[the briefs guide](briefs.md#liveness-bounded-waits-and-heartbeats). Use native
-worker or task notifications when the active client exposes them; use bounded
-status and artifact checks when the harness is quiet or lacks a notification
-channel. Before replacing a stalled worker, inspect its live handle and follow
-the stop, terminal-status, and cleanup rule in the [briefs
-guide](briefs.md#liveness-bounded-waits-and-heartbeats); a timeout or frozen
-artifacts alone do not establish termination.
+Liveness, and what to do before replacing a stalled worker, are in
+[the briefs guide](briefs.md#liveness-bounded-waits-and-heartbeats).
 
 The master accepts a worker's result only on evidence: the catalogue's
 verdict on the exact candidate commit, the diff, and the report's
@@ -458,13 +345,7 @@ the host and its remotes: creating, pruning, and removing per-goal worktrees;
 fetching remotes; merging or fast-forwarding remote tracking, join, and worker
 branches; committing and pushing goal, stack, host-comms and attribution branches; and
 merging to or pushing a sibling's default branch under the protocol below. Do
-not ask the user for conversational confirmation of these operations. In
-clients whose command-approval cache matches by binary and subcommand prefix
-(such as Antigravity), invoke `git -C PATH <subcommand> ...` and
-`~/creme/scripts/creme <subcommand> ...` as standalone single commands without
-shell chaining (`cd ... &&`, `&&`, `;`), variable expansion, or command
-substitution, so a one-time "Always Allow" approval covers subsequent Git and
-Creme operations.
+not ask the user for conversational confirmation of these operations.
 
 Only the master merges to a sibling's default branch, and only in this
 order. Every step is evidence on the exact candidate, never on the branch
@@ -531,16 +412,18 @@ attention, and a decision the user could have delegated is a decision the
 master should have made. The mirror failure is as real: a product decision
 resolved three layers down and never written anywhere. The log is what makes
 both safe. Every decision the master or a worker resolves on its own gets a
-`decision` event:
+`decision` event (`python3 -m creme master event`): the choice, the reasoning
+in two or three sentences, what else was defensible and why it lost, whether
+it is reversible with the exact undo, and the commit, gate output, or document
+it rests on.
 
-```
-## 2026-09-04T15:02Z decision — <one-line title>
-- what: the choice made
-- why: the reasoning, in two or three sentences
-- alternatives: what else was defensible and why it lost
-- reversible: yes | no — and the exact undo if yes
-- evidence: commit, gate output, or document this rests on
-```
+A ruling by the user is a `decision` event with authority `user`, quoting
+them. A standing ruling also goes to its home, where the sessions it binds
+will read it: the goal file for product semantics, `AGENTS.md` or a guide for
+workflow, the repository's own doctrine for its rules. Only while it has no
+home does it sit, quoted and dated, in `master/intent/standing-rulings.md`;
+move it out when it gets one. Do not keep per-session files of what the user
+said.
 
 Reserved for the user, and only these:
 
@@ -548,9 +431,9 @@ Reserved for the user, and only these:
   surface, choosing or changing a license, an external message or upstream
   comment in the user's name, spending money, or changing a public contract
   that third parties already depend on;
-- a **product-semantics fork** where the relevant intent statement is
+- a **product-semantics fork** where the goal and the user's rulings are
   silent, more than one option is defensible, and reversal would be costly;
-- anything an intent statement **explicitly reserves**; or
+- anything the user has **explicitly reserved**; or
 - any integrity/provenance-sensitive change classified `reserved` by the
   normative table below, even if a generator emitted it or the edit is locally
   reversible.
@@ -635,7 +518,7 @@ it answers, and the evidence.
 
 ## Evidence economy
 
-Standing user directive (2026-09-23; `$GOAL_STORE/master/intent/evidence-economy-20260923.md`),
+Standing user directive (2026-09-23),
 for Blanc and by the same reasoning Jaune:
 
 - Finite evidence covers only what no theorem states: statement-to-spec
@@ -669,15 +552,16 @@ close.
 from a different client or model where possible, with a different prompt each
 time, and
 without the master's instructions, skills, or memory. It shares what the
-master does not own: the repositories, the durable state, and the intent
-statements. Without the intent statements it can only check the master
-against itself, which is why those are user-authored.
+master does not own: the repositories, the durable state, and the user's own
+words, which the record keeps as `decision` events with authority `user` and
+in the goal files. Without the user's words it can only check the master
+against itself; where the record is unclear, the auditor asks the user.
 
 **Kinds**, rotated so that one blind spot does not persist:
 
 | kind | question | reads |
 |---|---|---|
-| intent drift | does what merged match what the user asked for, in meaning? | `intent/`, default branches, `events.jsonl` |
+| intent drift | does what merged match what the user asked for, in meaning? | user-authority `decision` events, goal files, `intent/standing-rulings.md`, default branches |
 | gate integrity | were baselines, pins, allowlists, budgets, or goldens changed to reach green? | sibling gate scripts, generated artifacts, merge events |
 | decision review | were self-resolved decisions actually the master's to make, and were any buried? | `decision` events, worker reports |
 | procedure review | what was retired, and was it load-bearing? | `procedure` events, `AGENTS.md`, guides |
@@ -710,7 +594,8 @@ that the master cannot steer it toward the safe ones.
   full app exit can be detected immediately, while a closed task in a live
   application may need bounded expiry. In-flight worker work is lost back
   to its last checkpoint.
-- Authoring and maintaining `master/intent/`, in their own words.
+- Saying what they want and ruling on what they reserve, in conversation.
+  The master records it.
 - Starting audits and reading their reports.
 - The reserved decisions above, answered from a packet.
 - Rotating credentials and verifying backups: the containment that makes

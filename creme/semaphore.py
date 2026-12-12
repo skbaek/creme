@@ -2877,7 +2877,7 @@ def _client_family(command: str, pattern: Any) -> Optional[str]:
     if not matched:
         first = command.split(None, 1)[0] if command.strip() else ""
         matched = os.path.basename(first).lower()
-        if matched not in {"claude", "codex", "chatgpt", "antigravity", "agy", "muse"} and not matched.startswith("muse-bin-"):
+        if matched not in {"claude", "codex", "chatgpt", "antigravity", "agy"}:
             return None
     if "claude" in matched:
         return "claude"
@@ -2885,8 +2885,6 @@ def _client_family(command: str, pattern: Any) -> Optional[str]:
         return "codex"
     if "antigravity" in matched or os.path.basename(matched.strip().split()[0]) == "agy":
         return "antigravity"
-    if "muse" in matched:
-        return "muse"
     return "agent"
 
 
@@ -3131,7 +3129,7 @@ def master_acquire(
     if client is None or CLIENT_LABEL.fullmatch(client) is None:
         return False, (
             f"the agent client could not be identified ({found}); "
-            "pass --client claude, codex, muse, antigravity, or human"
+            "pass --client claude, codex, antigravity, or human"
         )
     with locked_state() as (path, _state):
         root = path.parent

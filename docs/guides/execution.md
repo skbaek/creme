@@ -197,39 +197,16 @@ its owner's to checkpoint and wind down.
 
 ### Language-server worker watchdog
 
-`python3 -m creme lean-mcp` runs the MCP server as its child, on the same
-stdio, and watches the `lean --worker` processes in that child's process tree.
-Those workers are the only processes it signals. Other sessions' workers, the
-`lean --server` and `lake serve` above them, and everything outside the tree
-are never touched. Each signal rechecks ancestry, command, and process start
-identity; unavailable identity grants no signalling authority. Linux and
-Darwin provide this capability; unsupported hosts remain in limited mode.
-It samples once per second and stops owned workers (SIGTERM, then SIGKILL
-one second later) in these cases:
-
-- **Ceiling.** The worker's footprint (the larger of RSS and the physical
-  footprint, which counts the compressed pages RSS omits) passes the
-  ceiling. The ceiling is `lsp_watchdog.worker_ceiling_gib` in the host
-  profile (an integer, 2–1024). By default it is two thirds of physical
-  memory, which is 16 GiB on a 24 GiB host.
-- **Aggregate ceiling.** The sum of owned workers' footprints passes the
-  host's aggregate emergency limit: physical RAM minus the 2 GiB admission
-  floor, bounded by the configured containment limit when present. The
-  largest verified owned worker is stopped even if host pressure telemetry
-  is unavailable. Foreign workers never enter the sum or the target set.
-- **Pressure.** The owned-build watchdog's critical signal holds for three
-  seconds: kernel pressure at warning or worse for 10 s, or swap growing by
-  1 GiB within 10 s; Linux also uses `MemAvailable` below the admission floor
-  and sustained memory PSI. The worker stopped is the largest verified owned
-  worker with positive memory usage. No 8 GiB exclusion applies: several
-  smaller workers can exhaust host memory together. The stop records aggregate
-  owned memory. After a pressure stop, the watchdog waits 30 s before judging
-  another worker. A healthy sample resets the pressure grace; unavailable
-  telemetry pauses it and cannot prove either recovery or sustained pressure.
-
-A stop writes an `lsp_worker` row to the build ledger (`exit` is the negated
-signal, `peak_rss_mib` the footprint that decided it). It also writes one
-`creme lean-mcp: stopped …` line to the server's stderr.
+`python3 -m creme lean-mcp` runs the MCP server as its child and watches the
+`lean --worker` processes in that child's process tree. Those workers are the
+only processes it signals. It stops one when its footprint passes the host
+profile's `lsp_watchdog.worker_ceiling_gib` (by default two thirds of physical
+memory), when the owned workers together pass the host's emergency limit, or,
+under sustained critical memory pressure, the largest owned worker. Each stop
+writes an `lsp_worker` row to the build ledger and one
+`creme lean-mcp: stopped …` line to the server's stderr. Thresholds and
+signals are in
+[build admission](../maintainer/build-admission.md#language-server-worker-watchdog).
 
 The Lean server starts a fresh worker when the file is next used, so a stop
 is a restart. The elaboration it interrupted is lost, and the MCP call that
@@ -282,43 +259,20 @@ at checkpoints. **Let the wrapper classify**: omit `--contention` and
 `--memory-gib`, and it prices the modules stale right now from the ledger.
 State a class only when you know something the ledger cannot, such as a cold
 worktree or an expected broad rebuild, and an estimate only when you also know
-the peak. Compiler threads are chosen for you: at probe time the build prices
-its stale set at each thread count from 2 up to the profile's
-`admission.max_build_threads` (automatic: half the logical cores) with the
-ordinary estimator, which sums that many of the largest module peaks, and runs
-the most threads whose priced need still fits what admission would grant right
-now (`need + admitted needs <= available - floor`). It never runs fewer than 2
-threads, never more than the evidence prices (an unproven default is not
-widened), and the ledger row and JSON summary record `threads` and
-`threads_source`. `--threads N` overrides the choice (`--threads 1` lowers
-compiler threads without changing admission).
+the peak. Compiler threads are chosen for you from the same evidence, between 2 and the
+profile's `admission.max_build_threads`; `--threads N` overrides the choice
+(`--threads 1` lowers compiler threads without changing admission).
 
 When the whole stale closure is refused `LIGHT_ONLY` or `NEVER_FITS`, pass
 `--walk` instead of walking the set by hand: the wrapper builds the closure in
 one invocation if admitted, otherwise a sequence of owned units, imports first,
 then the targets. A `--wait` for the whole closure that runs out
-(`WAIT_TIMEOUT`) falls back to the walk too, so a closure that never fits is
-not waited on for the full wait and then refused. The stale set is grouped
-into waves of equal import height (modules of one wave never import each
-other), and each unit builds one batch of at most
-`max_build_threads x admission.walk_batch_factor` (default 4) modules of one
-wave, so Lake builds them in parallel within the unit's threads. Every unit is
-an ordinary owned build with its own probe, estimate, hold, watchdog, and
-ledger row, priced by the ordinary estimator on exactly its own stale set (the
-JSON summary's `priced_stale_modules` per unit shows it); no estimate is
-lowered for a batch. A module whose price is only a failed-attempt floor, or
-that a retracted attempt left unfinished, is built alone, so a floor never
-inflates a sibling batch. A batch is first asked for without waiting; if it is
-refused `LIGHT_ONLY`, `NEVER_FITS`, or `WAIT_TIMEOUT`, or the watchdog retracts
-it, it is split in half and each half retried, down to one module, which waits
-for admission and is re-queued once at its observed peak if retracted, exactly
-as a single-module unit always was. A refusal about another session's hold is
-waited out for the whole batch. The walk stops at the first unit that fails, is
-refused (single module), or retracts twice, naming the modules left unbuilt
-(siblings of a failed batch that Lake finished are built and restore instantly
-on the next run). A Muse or Luna Lean session may use the same walk: the plain
-form and `lake-build GOAL --walk [--wait N] -- MODULES` are the only build
-commands its broker approves by rule.
+(`WAIT_TIMEOUT`) falls back to the walk too. Every unit is an ordinary owned
+build, priced on exactly its own stale set; a refused or retracted batch is
+halved down to one module, and no estimate is lowered for a batch. The walk
+stops at the first unit that fails, is refused as a single module, or retracts
+twice, and names the modules left unbuilt. Batching and retry order are in
+[build admission](../maintainer/build-admission.md#walk-batching-and-retry-order).
 
 The wrapper prints failed and warning jobs (bounded), Lake's verdict, and a
 JSON summary with per-target verdicts, failed modules, and the `log:` path of
@@ -332,82 +286,44 @@ errors one at a time; switch to diagnostics.
 ### Builds and throughput
 
 The objective is useful work done per unit of time. A build costs throughput
-in two ways only: an agent waits on it, or it takes host capacity that a build
-or gate someone is waiting on needs. A build that runs on idle capacity while
-agents do other work costs almost nothing, and it pays twice: it surfaces
-breakage while the fix is still small, and its artifacts are current when
-someone needs them. Laziness is therefore a means, not the rule; pushing every
-downstream build to landing turns breakage into one serial fix loop at the end.
+only when an agent waits on it, or when it takes host capacity that a build or
+gate someone is waiting on needs. Classify each build by who waits on it.
 
-The 2026-10-21/22 Blanc C3 passes showed the blocking cost. After each fix to a
-deep shared module (`Lift/Quiet`, about 700 dependents) a worker rebuilt "X and
-its dependents" in the foreground and then waited, and the model sat idle for
-about 70% of each pass. The 2026-10-23 Jaune pin move showed the other cost:
-nothing downstream had been built speculatively, so the landing build was the
-first to find the breakage, and it took three whole-tree iterations.
-
-Classify each build by who waits on it.
-
-1. **Blocking builds are narrow.** A build that you or another agent will wait
-   on builds only the narrowest target that unblocks the next step: the stale
-   import of the file being edited, or the inputs of the gate about to run.
-   In the inner loop, language-server diagnostics come first; compiling to
-   enumerate errors is never the loop.
-2. **Never wait while useful work remains.** Run every build that takes more
-   than a minute or two in the background, and work meanwhile on known-red
-   modules outside its subtree, on proof design, prose, reviews or the next
-   unit. End a turn to wait only when nothing useful remains.
-3. **Speculative builds run on idle capacity.** After a batch of shared edits,
-   one background `--walk` over their dependents is worth starting, because it
-   finds breakage early and warms artifacts. Start it without `--wait`: on a
-   `DEFER_*` or `LIGHT_ONLY` refusal, skip it and retry at the next natural
-   boundary, so it never queues ahead of blocking work. Batch edits first; one
-   walk over the union replaces one rebuild per edit. Its failed-module list
-   becomes the next to-do list.
+1. **Blocking builds are narrow.** A build that anyone waits on names only the
+   narrowest target that unblocks the next step. In the inner loop,
+   language-server diagnostics come first; compiling to enumerate errors is
+   never the loop.
+2. **Never wait while useful work remains.** Run a build of more than a minute
+   or two in the background and work on something outside its subtree. End a
+   turn to wait only when nothing useful remains.
+3. **Speculative builds run on idle capacity.** Batch shared edits, then start
+   one background `--walk` over the union of their dependents: it finds
+   breakage while the fix is small and leaves artifacts warm. Start it without
+   `--wait`; on a `DEFER_*` or `LIGHT_ONLY` refusal, skip it and retry at the
+   next natural boundary. Its failed-module list becomes the next to-do list.
 4. **Landing confirms; it does not discover.** The whole tree and full
-   catalogue run once, on the landing candidate. With speculative walks done,
-   they should pass. If the landing build fails anyway, fix the failures and
-   build only the failed modules until they are green, then run the landing
-   build once more. Do not iterate whole-tree builds. A fresh probe of the
-   exact candidate is verification enough; do not rebuild to confirm it.
-5. **The master keeps work in flight.** Keep enough independent units running
-   (workers, pseudo-subagents, the other host) that one build, gate or catalogue
-   never stalls the whole operation. Before launching a long build, name what
-   proceeds while it runs. The master itself does host-free work during a
-   long job: design of the next cuts, decision packets, reviews of worker
-   output, and asking whether the job is needed at all. It does not poll on
-   timed wakeups, and it does not pause the other workers without also
-   giving them host-free work. On 2026-11-19 a Jaune refactoring session sat
-   idle for hours while one renaming-check run (snapshot, compare, re-snapshot)
-   was on the critical path.
-6. **Reduce build cost by construction.** Before editing a module whose
-   dependents are most of the tree, count its reverse dependencies; prefer an
-   additive owner or twin downstream of it; if the deep edit is still needed,
-   decide what one rebuild must show and run the trial in a disposable
-   worktree. Elaboration-time cures shorten every later build.
-7. **Measure.** A pass report states how long its agents were blocked on
-   builds, holds or gates, so a change of practice can be judged by its
-   effect on throughput.
-8. **Per-file analysis tools are incremental.** A tool that elaborates or
+   catalogue run once, on the landing candidate. If that build fails, build
+   only the failed modules until they are green, then run it once more. A
+   fresh probe of the exact candidate is verification enough.
+5. **The master keeps work in flight.** Before launching a long build or gate,
+   name what proceeds while it runs. Do not poll it on timed wakeups, and do
+   not pause other workers without giving them host-free work.
+6. **Count reverse dependencies before a deep edit.** Prefer an additive owner
+   or twin downstream of a module most of the tree imports (Blanc's
+   `Lift/Quiet` has about 700 dependents). If the deep edit is still needed,
+   run the trial in a disposable worktree.
+7. **Per-file analysis tools are incremental.** A tool that elaborates or
    analyses Lean files one by one (an exporter, a capture, a linter, a census)
-   runs as a Lake module facet, or keys its cache by Lake's trace hash, so an
-   unchanged file and its unaffected dependents are reused, never
-   re-elaborated. A brief for such a tool requires it, and its report states
-   two times: cold (empty cache) and warm (one file changed). Re-elaborating
-   the whole tree after a small change is a defect to fix, not a cost to
-   accept. The 2026-11-16 Jaune naming capture ran outside Lake and
-   re-elaborated about 250 modules (about 55 min) after a three-file fix while
-   the host sat almost idle.
-   The same holds for the comparison that consumes such captures. It loads and
-   compares only the modules a change touches and their dependents, one module
-   or environment at a time, never every environment at once. Fix a tool that
-   violates this **before** the campaign that will run it repeatedly. Never
-   change a capture or comparison tool while its captures are in flight: the
-   change invalidates them. On 2026-11-19 the unfixed naming tool cost one
-   relocation check about six hours. Each check made a 3,278 s cold snapshot.
-   One whole-tree compare stalled at the 14 GiB scope limit at more than 15 GB.
-   A mid-run tool change voided both snapshots. One environment still needed
-   more than 14 GiB.
+   runs as a Lake module facet, or keys its cache by Lake's trace hash, and
+   its report states cold and warm times. The comparison that consumes its
+   captures loads only the modules a change touches and their dependents.
+   Fix a tool that violates this before the campaign that will run it
+   repeatedly, and never change a capture or comparison tool while its
+   captures are in flight.
+
+A pass report states how long its agents were blocked on builds, holds or
+gates. The incidents these rules answer (2026-10-21 to 2026-11-19) are in this
+file's Git history before 2026-12-13.
 
 Bare `lake build`, MCP `lean_build`, `lean_profile_proof`, language-server
 dependency builds, and startup cache downloads are refused or disabled. The
@@ -455,4 +371,4 @@ push state. Where the repository supports it, the verification evidence is a
 complete content-valid manifest, not a claim that every body re-executed. A
 worker's summary that it is done is not evidence. If a user-owned publication
 or license gate remains, or the master has not merged the candidate under
-[its policy](master.md#merges), the goal remains open.
+[its policy](master.md#merges-and-regular-git-operations), the goal remains open.

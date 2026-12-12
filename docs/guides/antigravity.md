@@ -3,8 +3,12 @@
 `python3 -m creme antigravity` hands a bounded brief to Google's
 Antigravity CLI (`agy`, default `~/.local/bin/agy`, override `CREME_AGY_BIN`).
 Its value is a third model family (Gemini) for model-diverse review, on a quota
-pool separate from Claude and Codex, and Claude 5.5 models on a further pool. Like Luna reserve, it is used only when the
-user instructs it, and a result is a worker summary, not evidence.
+pool separate from Claude and Codex, and Claude 5.5 models on a further pool.
+The master uses it only for a special task that specifically calls for a
+foreign model, such as that review; it is not a way to save tokens (user
+directions 2026-12-12 and 2026-12-13). A result is a worker summary, not
+evidence. Project code may be sent to it without asking each
+session (user's standing authorization, 2026-11-06).
 
 ## Commands
 
@@ -17,38 +21,20 @@ python3 -m creme antigravity run --brief FILE|- --target DIR [--model M] \
     [--lean-goal GOAL] [--json]
 ```
 
-Seven families are in use: `gemini-3.8-flash` (the default; user decision
-2026-09-25), since 2026-10-04 `claude-sonnet-5-5` and `claude-opus-5-5`,
-since 2026-10-18 `gemini-4-argon` (user instruction: start its calibration),
-since 2026-11-11 `gemini-4-carbon` at low/medium/high, since 2026-11-13
-`gemini-4-hydrogen` at low/medium/high/xhigh, and since 2026-11-19
-`gemini-4-neon` at low/medium/high/xhigh (verified with `agy models` and
-`agy -p /usage`, user instruction: make Neon an available option in the
-model/effort selection system for this and future sessions). Carbon, Hydrogen,
-and Neon use the ordinary Gemini quota admission path and start with neutral
-uncalibrated model-fit priors. Adding a catalogue entry does not change an
-existing immutable population or choose it without a dispatch.
+The families in use and the efforts each takes are in the shared
+[live table](model-selection.md#live-models)
+(`python3 -m creme fit models --harness antigravity`); `gemini-3.8-flash` is
+the default (user decision 2026-09-25).
 `--model` takes the family and `--effort` (`low`, `medium`, `high`, or `xhigh`
 for `gemini-4-hydrogen` and `gemini-4-neon` only) picks the level; the CLI
 builds the slug, e.g.
 `claude-opus-5-5-medium`. A conflicting full slug is refused, as `agy` itself
 refuses it. The default effort is provisional (`medium`) until the effort-ladder
-experiment decides. Record a dispatch as an episode of the `antigravity` client
-([model selection](model-fit.md)); the goal store's `model-fit/antigravity.md`
-is historical. Launch with `--episode EPISODE` (and `--fit-dir` for a
-non-default store): the wrapper refuses an option other than the episode's
-proposal unless `--override-reason` says why, and after the run it records the
-run record against the episode itself, so the acceptance need not repeat it.
-Without `--episode`, the acceptance must import the run by its directory
-(`antigravity_runs`, see [episode requests](model-fit-episodes.md)). A run with
-a checkpoint step or an invoked subagent stays usage-incomplete, because those
-steps report no tokens; it is never scored, so a calibration brief must be small
-enough to finish before `agy` checkpoints its context. Every acceptance also
-needs the master's verification window (`claude_code_master_windows`); without
-it the episode stays open, and `accept` now prints `episode_status` and what is
-`missing`.
+experiment decides. A master of another client logs a returned run in its own
+journal with `fit log --harness antigravity`
+([model selection](model-selection.md)).
 
-The Claude families are separate model-fit options from Claude Code's
+The Claude families are separate live-table rows from Claude Code's
 `opus`/`sonnet` (user decision 2026-10-04): the harness, toolset and quota pool
 differ, so no Claude Code cell transfers. Whether `agy`'s low/medium/high equal
 Claude Code's levels of the same name is likely but unverified. Measured

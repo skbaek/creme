@@ -22,7 +22,6 @@ fail-closed safety outcomes. `ERROR` is an attempted operation that failed.
 | guarded Lean server | toolchain-selected Lake with Creme `setup-file` guard | same | fail closed if Elan, the real toolchain, or the facade cannot be proved |
 | owned Lake build | adaptive admission, `nice`, thread cap, process sampling, ledger | same | refusal; bare or tool-initiated builds remain disabled |
 | master lease | locked `master.json`; optional Codex process-lifetime lock witness | same | a second master is refused; a lapsed or stranded lease requires explicit take-over |
-| Luna reserve pseudo-subagent | ChatGPT-bundled `codex app-server` (override `CREME_LUNA_RESERVE_CODEX`); zero-token bucket read, pinned `gpt-reserve`, live and rollout attribution; session broker on a `0600` Unix socket with `LOCAL_PEERCRED` uid check; opt-in Lean mode keeps only the tracked `lean-lsp-mcp`, one Lean session per broker, goal-scoped wind-down plus an in-target `lean`/`lake` process scan (`ps`, `lsof`) at every stop | no default binary: `UNAVAILABLE` unless the override names a reviewed binary; broker uid check through `SO_PEERCRED` | refusal (exit `10`); an attribution failure (exit `12`) trips a tripwire that refuses every later run and stops every brokered session; without a peer-uid facility the broker relies on socket and directory modes; a Lean session whose wind-down or scan is not `OK` ends `unclean` (exit `11`) |
 
 Shared code does not invoke another OS's command as a fallback. An unavailable
 telemetry sample never proves a host is quiet or under pressure. Aggregate
@@ -41,13 +40,6 @@ heavy work (`LIGHT_ONLY`), drains unwatched holders on renewal
 (`DRAIN_HEAVY`), turns the build watchdog red, and is named in the refusal and
 in `status` (`SWAP_PRESSURE:`). An adapter that does not measure it reports none, which
 leaves its verdicts unchanged.
-
-`python3 -m creme luna-reserve` is a guarded external-model capability, not a
-host resource probe. It fails closed: it refuses unless a zero-token read
-shows the reserve bucket admitted and discriminable from the regular bucket,
-and it treats any run it cannot attribute to the reserve as a failure to
-report to the user. The [Luna reserve guide](guides/luna-reserve.md) is its
-contract.
 
 The guarded server and owned build wrapper are separate capabilities. The
 server may inspect current artifacts but cannot create or download them: its

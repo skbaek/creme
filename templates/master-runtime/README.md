@@ -22,7 +22,8 @@ master/
   historical and new goal events refuse.
 - `board.json` is its deterministic, replaceable projection.
 - `.record.lock` serializes authorized record transactions.
-- `intent/` contains user-owned intent statements.
+- `intent/` contains `standing-rulings.md`, the user's standing rulings that
+  have no other home yet, and an archive of older statements.
 - `briefs/` contains private instantiated worker briefs. Start from the
   tracked [generic worker brief](worker-brief.md), then store the filled copy
   only in the ignored runtime.

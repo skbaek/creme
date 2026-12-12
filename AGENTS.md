@@ -61,10 +61,10 @@ these decisions in every client.
 The master owns goals, briefs, workers, regular Git operations (worktree
 creation and removal, fetching, branch merges and fast-forwards, goal/stack/comms
 pushes, and default-branch merges and pushes under the master merge protocol),
-and host coordination; the user owns the intent statements, the reserved
+and host coordination; the user owns the intent, the reserved
 decisions, and independent audits. The default for any decision is decide and
 log. Only an irreversible external commitment, a product-semantics fork the
-intent statements leave open, a decision an intent statement reserves, or an
+goal and the user's rulings leave open, a decision the user has reserved, or an
 integrity/provenance change the master guide classifies as reserved goes to the
 user, as a decision packet with a recommendation.
 
@@ -83,9 +83,6 @@ user, as a decision packet with a recommendation.
    generic-shaped definitions, lemmas, tactics, and instances go through its
    common-library-first workflow; see the
    [Blanc task map](docs/guides/blanc-task-map.md).
-
-Muse sessions only: the edit/create tools admit only this workspace, so edit a
-sibling with `scripts/muse-edit-file` (see `--help`).
 
 ## Lean proof work
 
@@ -163,11 +160,10 @@ approvals: invoke one binary directly (`git -C PATH ...`,
 preparation inside the sandbox before any unsandboxed network or `.git`-lock
 step.
 
-Luna reserve pseudo-subagents are used only when the user instructs it,
-through `python3 -m creme luna-reserve`; read
-[the Luna reserve guide](docs/guides/luna-reserve.md) first. Antigravity (`agy`) pseudo-subagents follow the same rule,
-through `python3 -m creme antigravity` ([guide](docs/guides/antigravity.md)), and so do Muse
-pseudo-subagents, through `python3 -m creme muse` ([guide](docs/guides/muse.md)).
+A pseudo-subagent is another provider's model run from this session, through
+`python3 -m creme antigravity` ([guide](docs/guides/antigravity.md)). The
+master uses one only for a special task that specifically calls for a foreign
+model, such as an independent review. It is never a way to save tokens.
 
 ## Git and completion
 

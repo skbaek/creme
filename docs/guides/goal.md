@@ -64,7 +64,7 @@ and required cheap invariants without inheriting a blanket freshness claim.
 
 Lead, model, effort, delegation, branch, merge cadence, and state/recovery
 locations belong to the master's brief ([briefs](briefs.md)) and merge policy
-([master](master.md#merges)), not the goal; an older goal in the fuller shape
+([master](master.md#merges-and-regular-git-operations)), not the goal; an older goal in the fuller shape
 stays valid, with those sections read as advisory. The rationale for retiring
 them is archived in
 [`docs/archive/goal-pre-master.md`](../archive/goal-pre-master.md).

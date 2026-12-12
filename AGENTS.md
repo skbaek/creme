@@ -61,10 +61,10 @@ these decisions in every client.
 The master owns goals, briefs, workers, regular Git operations (worktree
 creation and removal, fetching, branch merges and fast-forwards, goal/stack/comms
 pushes, and default-branch merges and pushes under the master merge protocol),
-and host coordination; the user owns the intent statements, the reserved
+and host coordination; the user owns the intent, the reserved
 decisions, and independent audits. The default for any decision is decide and
 log. Only an irreversible external commitment, a product-semantics fork the
-intent statements leave open, a decision an intent statement reserves, or an
+goal and the user's rulings leave open, a decision the user has reserved, or an
 integrity/provenance change the master guide classifies as reserved goes to the
 user, as a decision packet with a recommendation.
 

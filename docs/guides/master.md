@@ -39,7 +39,7 @@ local. The record contains:
 | `master/.record.lock` | the private transaction lock | Creme's record writer |
 | `master/events.jsonl` | authoritative append-ordered `master`, `goal`, `merge`, `decision`, `procedure`, `audit`, and `note` events | authenticated master through Creme |
 | `master/board.json` | deterministic projection of the validated event log | authenticated master through Creme |
-| `master/intent/` | one statement per programme of what the user wants, in the user's words | **the user** |
+| `master/intent/standing-rulings.md` | the user's standing rulings that have no other home yet, quoted; `intent/archive/` holds older statements | master, quoting the user |
 | `master/briefs/` | worker briefs the master writes when a full goal document is not worth it | master |
 | `master/audits/` | independent audit reports and the findings register | auditor; master may mark a finding addressed |
 
@@ -134,10 +134,8 @@ On the user's direction to start as master, the session runs:
    subtree is ignored and untracked. If no store is configured, or this
    privacy check fails, do not enter persistent master mode.
 2. Read `master/README.md`, the bounded validated continuity digest,
-   `master/intent/README.md` with the standing statements it lists, the
-   intent files of the programme you are taking up, and the open findings in
-   `master/audits/`. Session directives whose work is closed are in
-   `intent/archive/`.
+   `master/intent/standing-rulings.md`, and the open findings in
+   `master/audits/`.
    Retrieve full selected goal records and all open decisions/findings using
    the digest's exact lookup/pagination instructions. Follow the current state
    and report pointers; use raw board/event history only for a specific unresolved
@@ -414,15 +412,23 @@ in two or three sentences, what else was defensible and why it lost, whether
 it is reversible with the exact undo, and the commit, gate output, or document
 it rests on.
 
+A ruling by the user is a `decision` event with authority `user`, quoting
+them. A standing ruling also goes to its home, where the sessions it binds
+will read it: the goal file for product semantics, `AGENTS.md` or a guide for
+workflow, the repository's own doctrine for its rules. Only while it has no
+home does it sit, quoted and dated, in `master/intent/standing-rulings.md`;
+move it out when it gets one. Do not keep per-session files of what the user
+said.
+
 Reserved for the user, and only these:
 
 - an **irreversible external commitment**: publishing a claim on a public
   surface, choosing or changing a license, an external message or upstream
   comment in the user's name, spending money, or changing a public contract
   that third parties already depend on;
-- a **product-semantics fork** where the relevant intent statement is
+- a **product-semantics fork** where the goal and the user's rulings are
   silent, more than one option is defensible, and reversal would be costly;
-- anything an intent statement **explicitly reserves**; or
+- anything the user has **explicitly reserved**; or
 - any integrity/provenance-sensitive change classified `reserved` by the
   normative table below, even if a generator emitted it or the edit is locally
   reversible.
@@ -507,7 +513,7 @@ it answers, and the evidence.
 
 ## Evidence economy
 
-Standing user directive (2026-09-23; `$GOAL_STORE/master/intent/evidence-economy-20260923.md`),
+Standing user directive (2026-09-23),
 for Blanc and by the same reasoning Jaune:
 
 - Finite evidence covers only what no theorem states: statement-to-spec
@@ -541,15 +547,16 @@ close.
 from a different client or model where possible, with a different prompt each
 time, and
 without the master's instructions, skills, or memory. It shares what the
-master does not own: the repositories, the durable state, and the intent
-statements. Without the intent statements it can only check the master
-against itself, which is why those are user-authored.
+master does not own: the repositories, the durable state, and the user's own
+words, which the record keeps as `decision` events with authority `user` and
+in the goal files. Without the user's words it can only check the master
+against itself; where the record is unclear, the auditor asks the user.
 
 **Kinds**, rotated so that one blind spot does not persist:
 
 | kind | question | reads |
 |---|---|---|
-| intent drift | does what merged match what the user asked for, in meaning? | `intent/`, default branches, `events.jsonl` |
+| intent drift | does what merged match what the user asked for, in meaning? | user-authority `decision` events, goal files, `intent/standing-rulings.md`, default branches |
 | gate integrity | were baselines, pins, allowlists, budgets, or goldens changed to reach green? | sibling gate scripts, generated artifacts, merge events |
 | decision review | were self-resolved decisions actually the master's to make, and were any buried? | `decision` events, worker reports |
 | procedure review | what was retired, and was it load-bearing? | `procedure` events, `AGENTS.md`, guides |
@@ -582,7 +589,8 @@ that the master cannot steer it toward the safe ones.
   full app exit can be detected immediately, while a closed task in a live
   application may need bounded expiry. In-flight worker work is lost back
   to its last checkpoint.
-- Authoring and maintaining `master/intent/`, in their own words.
+- Saying what they want and ruling on what they reserve, in conversation.
+  The master records it.
 - Starting audits and reading their reports.
 - The reserved decisions above, answered from a packet.
 - Rotating credentials and verifying backups: the containment that makes

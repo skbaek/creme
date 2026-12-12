@@ -7,7 +7,8 @@ pool separate from Claude and Codex, and Claude 5.5 models on a further pool.
 The master uses it only for a special task that specifically calls for a
 foreign model, such as that review; it is not a way to save tokens (user
 directions 2026-12-12 and 2026-12-13). A result is a worker summary, not
-evidence.
+evidence. Project code may be sent to it without asking each
+session (user's standing authorization, 2026-11-06).
 
 ## Commands
 

@@ -15,7 +15,9 @@ internal cross-references keep their original paths.
   episode runtime's guides
   (were under `docs/guides/`), moved whole on 2026-12-13 when
   [model selection](../guides/model-selection.md) replaced per-dispatch
-  episodes. The `creme model-fit` code and its store remain readable.
+  episodes. The code they describe (`creme model-fit`, `creme claude-telemetry`
+  and the `--episode` capture options) was removed afterwards; `ec044a1` is the
+  last Creme commit that has it. The goal store's records remain.
 - `migration.md` — the one-time Elanc/Plans-to-Creme migration notes (was
   `docs/migration.md`).
 - `acceptance/` — dated v0.1 acceptance records for clean-room, independent

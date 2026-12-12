@@ -16,7 +16,6 @@ from types import SimpleNamespace
 from creme import muse as M
 from creme import muse_broker as MB
 from creme import muse_client as C
-from creme import model_fit
 from creme import pseudo_broker as PB
 from creme.cli import main
 from creme.codex_app_server import AppServerError, PinViolation
@@ -1204,20 +1203,6 @@ class DoctorMuseTest(FakeMuseHarness):
         self.assertEqual(check_muse_pseudo_subagent(ROOT, missing)[0].status, STATUS_WARN)
         M.record_tripwire(self.state, "r", None, ["x"])
         self.assertEqual(check_muse_pseudo_subagent(ROOT, self.environ)[0].status, STATUS_FAIL)
-
-
-class ModelFitMuseTest(FakeMuseHarness):
-    def test_from_muse_session_reads_tokens_wall_time_and_turns(self):
-        session = BrokerTest.start(self)
-        MB.cmd_wait(ROOT, self.environ, session, 20, poll_seconds=0.05)
-        MB.cmd_simple(ROOT, self.environ, "stop", session)
-        usage = model_fit.muse_session_usage(PB.sessions_dir(self.state) / session)
-        self.assertEqual(usage["turns"], "1")
-        self.assertEqual(usage["tokens"], "uncached_input=60 cache_read=40 cache_write=n/a output=7 reasoning=3")
-        self.assertEqual(usage["effort"], "low")
-        code, record = self.run_brief()
-        usage = model_fit.muse_session_usage(Path(record["run_dir"]))
-        self.assertEqual((usage["turns"], usage["effort"]), ("1", "low"))
 
 
 class CommittedMessagesTest(FakeMuseHarness):

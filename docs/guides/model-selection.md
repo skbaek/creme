@@ -92,5 +92,6 @@ Both files are committed with ordinary goal-store commits. Journals are per
 host, so two hosts never conflict; pull before rewriting the assessment.
 
 The episode runtime this replaces (`creme model-fit`, 2026-09-30 to
-2026-12-13) is described in `docs/archive/model-fit.md`. Its store stays
-readable; nothing new is recorded there.
+2026-12-13) is described in `docs/archive/model-fit.md`. Its code has been
+removed; its records under the goal store's `model-fit/` stay as history, and
+nothing new is recorded there.

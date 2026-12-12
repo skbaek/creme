@@ -126,7 +126,6 @@ else:
         self.assertEqual(antigravity.resolve_model("gemini-4-hydrogen-xhigh", "xhigh"), "gemini-4-hydrogen-xhigh")
         self.assertEqual(antigravity.resolve_model("gemini-4-neon", "xhigh"), "gemini-4-neon-xhigh")
         self.assertEqual(antigravity.resolve_model("gemini-4-neon-xhigh", "xhigh"), "gemini-4-neon-xhigh")
-        self.assertEqual(antigravity.model_fit_option("gemini-4-neon", "xhigh"), "gemini-4-neon/xhigh")
         with self.assertRaisesRegex(ValueError, "gemini-4-carbon.*xhigh"):
             antigravity.resolve_model("gemini-4-carbon", "xhigh")
         with self.assertRaisesRegex(ValueError, "gemini-3.8-flash-high.*medium"):

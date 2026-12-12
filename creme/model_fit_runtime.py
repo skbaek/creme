@@ -103,8 +103,28 @@ def configure(store, policy_id: str, config: dict, mode: str = "shadow"):
 
 
 # Successor suffixes and their predecessor registry keys, per client.
-SUCCESSORS = {"codex": ("-codex-6.2", "codex-predecessor:"),
+SUCCESSORS = {"codex": ("-codex-6.3", "codex-predecessor:"),
               "claude-code": ("-claude-2026-11", "claude-predecessor:")}
+MIGRATIONS = (("-codex-6.2", "codex-predecessor:"), *SUCCESSORS.values())
+
+
+def _successor(store, policy_id):
+    """Only follow durable links. A suffix alone does not identify a migration."""
+    for suffix, key in MIGRATIONS:
+        successor = policy_id + suffix
+        row = store.conn.execute("SELECT value FROM meta WHERE key=?", (key + successor,)).fetchone()
+        if row and row["value"] == policy_id:
+            return successor
+    return None
+
+
+def _predecessor(store, policy_id):
+    for suffix, key in MIGRATIONS:
+        if policy_id.endswith(suffix):
+            row = store.conn.execute("SELECT value FROM meta WHERE key=?", (key + policy_id,)).fetchone()
+            if row and row["value"] + suffix == policy_id:
+                return row["value"]
+    return None
 
 
 def _current_population(store, policy_id):
@@ -166,12 +186,17 @@ def _current_codex_population(store, policy, config):
     policy_id = policy["policy_id"]
     if config["execution_client"] != "codex":
         return policy, config
+    # Follow prior migrations first so old and intermediate IDs converge on
+    # one current population, including any mode changes on the intermediate ID.
+    while successor := _successor(store, policy_id):
+        policy_id = successor
+        policy, config = _policy(store, policy_id)
     candidates = []
     for candidate in config["candidates"]:
         family = candidate["option"].split("/")[0]
         release = candidate["release"]
         if family in E.CODEX_CURRENT_RELEASES and release != E.CODEX_CURRENT_RELEASES[family]:
-            if release != E.CODEX_PREVIOUS_RELEASES[family]:
+            if not any(release == versions[family] for versions in E.CODEX_HISTORICAL_RELEASES):
                 raise RuntimeError(f"unexpected release {release!r} for {family} in {policy_id}")
             candidate = {**candidate, "release": E.CODEX_CURRENT_RELEASES[family]}
         candidates.append(candidate)
@@ -260,9 +285,7 @@ def statistics(store, config, candidate):
     catalogue_args = ()
     if family in E.CODEX_CURRENT_RELEASES:
         catalogue_clause = " AND " + E.CODEX_OPPORTUNITY_RELEASE + "=?"
-        catalogue_args = (f"$.codex_releases.{family}", *E.CODEX_PREVIOUS_RELEASES.values(),
-                          E.CODEX_PREVIOUS_RELEASES[family], E.CODEX_CURRENT_RELEASES[family],
-                          candidate["release"])
+        catalogue_args = (*E.codex_opportunity_args(family), candidate["release"])
     unknown_before = store.conn.execute("""SELECT MIN(e.rowid) FROM episodes e
         JOIN fit_opportunities o USING(episode_id) WHERE e.execution_client=?
         AND e.task_type=? AND e.context=? AND e.recipe_version=?
@@ -288,18 +311,13 @@ def statistics(store, config, candidate):
 
 
 def _budget_scope(store, policy_id):
-    # Migration moves the dispatch population while retaining its one allowance.
-    for suffix, key in SUCCESSORS.values():
-        row = store.conn.execute("SELECT value FROM meta WHERE key=?", (key + policy_id,)).fetchone()
-        if row:
-            return row["value"], policy_id
-    for suffix, key in SUCCESSORS.values():
-        successor = policy_id + suffix
-        registered = store.conn.execute("SELECT value FROM meta WHERE key=?",
-                                        (key + successor,)).fetchone()
-        if registered and registered["value"] == policy_id:
-            return policy_id, successor
-    return policy_id, policy_id
+    # A migration chain shares one allowance and one opportunity clock.
+    scope = [policy_id]
+    while parent := _predecessor(store, scope[0]):
+        scope.insert(0, parent)
+    while child := _successor(store, scope[-1]):
+        scope.append(child)
+    return scope
 
 
 def _budget(store, policy_id, config):
@@ -313,9 +331,10 @@ def _budget(store, policy_id, config):
         COALESCE((SELECT SUM(CAST(s.amount_tokens AS REAL)) FROM spend_ledger s
           WHERE s.episode_id=o.episode_id AND s.amount_tokens!='null'),0) AS cost,
         EXISTS(SELECT 1 FROM spend_ledger s WHERE s.episode_id=o.episode_id AND s.amount_tokens='null') AS unknown
-      FROM fit_opportunities o LEFT JOIN episodes e ON e.episode_id=o.episode_id WHERE policy_id IN (?,?)
+      FROM fit_opportunities o LEFT JOIN episodes e ON e.episode_id=o.episode_id
+      WHERE policy_id IN (SELECT value FROM json_each(?))
     ) """
-    scope = _budget_scope(store, policy_id)
+    scope = (encode(_budget_scope(store, policy_id)),)
     row = store.conn.execute(cte + """SELECT
       COALESCE(SUM(CASE WHEN trial AND status!='cancelled' THEN cost ELSE 0 END),0) AS spent,
       COALESCE(SUM(CASE WHEN NOT trial OR status='cancelled' THEN cost ELSE 0 END),0) AS normal,
@@ -348,7 +367,9 @@ def prepare(store, episode_id, policy_id, milestones, master_client, opportunity
         if prior:
             previous_request = json.loads(prior["request"])
             previous_request.setdefault("features", {})
-            if request["policy_id"] != previous_request["policy_id"]:
+            if request["policy_id"] == prior["policy_id"]:
+                request["policy_id"] = previous_request["policy_id"]
+            elif request["policy_id"] != previous_request["policy_id"]:
                 current, _ = _current_population(store, request["policy_id"])
                 if current["policy_id"] == prior["policy_id"]:
                     request["policy_id"] = previous_request["policy_id"]
@@ -359,8 +380,9 @@ def prepare(store, episode_id, policy_id, milestones, master_client, opportunity
         policy_id = policy["policy_id"]
         if (features or {}) != config.get("context_features", {}):
             raise RuntimeError("task features differ from this fixed context; choose another policy population")
-        seq = store.conn.execute("SELECT COUNT(*)+1 FROM fit_opportunities WHERE policy_id IN (?,?)",
-                                 _budget_scope(store, policy_id)).fetchone()[0]
+        seq = store.conn.execute("SELECT COUNT(*)+1 FROM fit_opportunities "
+                                 "WHERE policy_id IN (SELECT value FROM json_each(?))",
+                                 (encode(_budget_scope(store, policy_id)),)).fetchone()[0]
         candidates = [Candidate(c["option"], c.get("token_bound"), c["prior_tokens"],
                                  c.get("bound_assumption", "unavailable")) for c in config["candidates"]]
         moments = {c["option"]: statistics(store, config, c) for c in config["candidates"]}
@@ -405,7 +427,7 @@ def _context(store, episode_id):
     return dict(row), config, json.loads(row["decision"])
 
 
-def _launch(store, receipt):
+def _launch(store, receipt, *, native_usage=None):
     episode = receipt["episode_id"]
     row, config, decision = _context(store, episode)
     if row["status"] == "cancelled":
@@ -425,13 +447,17 @@ def _launch(store, receipt):
     # Actual release and route come from the adapter receipt, never the proposal.
     E.register_launch(store, receipt["run_id"], episode, family, effort, receipt["route"],
                       receipt["harness_version"], [c["option"] for c in config["candidates"]],
-                      receipt.get("capability_exclusions"), receipt.get("override_reason", ""), receipt["release"])
+                      receipt.get("capability_exclusions"), receipt.get("override_reason", ""), receipt["release"],
+                      native_usage=native_usage)
     store.conn.execute("UPDATE fit_opportunities SET status='launched' WHERE episode_id=?", (episode,))
 
 
 def _receipt(store, receipt):
     """Normalized native/broker receipt: actual launch plus usage and terminal."""
-    _launch(store, receipt)
+    native_usage = None
+    if receipt.get("usage_complete") and receipt.get("usage_evidence"):
+        native_usage = [s["usage"] for s in receipt.get("segments", [])]
+    _launch(store, receipt, native_usage=native_usage)
     run, episode = receipt["run_id"], receipt["episode_id"]
     for segment in receipt.get("segments", []):
         if segment.get("resolves_missing"):

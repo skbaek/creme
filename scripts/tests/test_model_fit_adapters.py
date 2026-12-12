@@ -117,7 +117,8 @@ class AdapterControls(unittest.TestCase):
                     self.native(path)
 
     def test_native_astra_and_superseded_receipts_keep_observed_identity(self):
-        for family, release in (("astra", "gpt-6.2-astra"), ("astra", "gpt-6-astra"),
+        for family, release in (("astra", "gpt-6.3-astra"), ("astra", "gpt-6.2-astra"),
+                                ("astra", "gpt-6-astra"),
                                 ("sol", "gpt-6.1-sol")):
             with self.subTest(release=release):
                 path = self.rollout(release, context(release, "medium"), counter(80, 10))

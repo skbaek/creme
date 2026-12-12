@@ -34,7 +34,7 @@ def codex_run(path, episode_id, run_id, family, route, harness_version,
     # A Luna reserve rollout's turn context names the reserve catalogue model
     # (`gpt-reserve`), the same id the broker records as its observed release.
     families = {release: family_name for versions in
-                (E.CODEX_CURRENT_RELEASES, E.CODEX_PREVIOUS_RELEASES)
+                (E.CODEX_CURRENT_RELEASES, *E.CODEX_HISTORICAL_RELEASES)
                 for family_name, release in versions.items()}
     families.update({"gpt-6.1-terra": "terra", "gpt-6-luna": "luna", "gpt-reserve": "luna-reserve"})
     observed_family = families.get(after["model"])

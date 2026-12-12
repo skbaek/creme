@@ -374,4 +374,4 @@ push state. Where the repository supports it, the verification evidence is a
 complete content-valid manifest, not a claim that every body re-executed. A
 worker's summary that it is done is not evidence. If a user-owned publication
 or license gate remains, or the master has not merged the candidate under
-[its policy](master.md#merges), the goal remains open.
+[its policy](master.md#merges-and-regular-git-operations), the goal remains open.

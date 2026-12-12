@@ -27,7 +27,6 @@ DEFAULT_FAMILY = "gemini-3.8-flash"
 # Provisional until the effort-ladder experiment (goal store reports/antigravity-effort-ladder-20260925.md) decides; user does not assume high is optimal.
 DEFAULT_EFFORT = "medium"
 EFFORTS = ("low", "medium", "high", "xhigh")
-XHIGH_FAMILIES = ("gemini-4-hydrogen", "gemini-4-neon")
 DEFAULT_BINARY = Path("~/.local/bin/agy")
 SETTINGS_ENV = "CREME_AGY_SETTINGS"
 BINARY_ENV = "CREME_AGY_BIN"
@@ -36,6 +35,18 @@ RUNS_ENV = "CREME_ANTIGRAVITY_RUNS"
 
 class AntigravityError(RuntimeError):
     """A quota, record, or process failure that prevents a trustworthy run."""
+
+
+def _advertises_xhigh(family: str) -> bool:
+    """Whether the live model table (`config/live-models.json`) lists xhigh for this family."""
+    from .fit import FitError, load_live
+
+    try:
+        rows = load_live(Path(__file__).resolve().parents[1])
+    except FitError as exc:
+        raise ValueError(str(exc)) from exc
+    return any(row["harness"] == "antigravity" and row["model"] == family and "xhigh" in row["efforts"]
+               for row in rows)
 
 
 def resolve_model(model: str, effort: str) -> str:
@@ -48,10 +59,10 @@ def resolve_model(model: str, effort: str) -> str:
                 raise ValueError(
                     f"model {model!r} has effort {selected!r}, conflicting with effort {effort!r}"
                 )
-            if effort == "xhigh" and family not in XHIGH_FAMILIES:
+            if effort == "xhigh" and not _advertises_xhigh(family):
                 raise ValueError(f"model {family!r} does not advertise effort {effort!r}")
             return model
-    if effort == "xhigh" and family not in XHIGH_FAMILIES:
+    if effort == "xhigh" and not _advertises_xhigh(family):
         raise ValueError(f"model {family!r} does not advertise effort {effort!r}")
     return f"{model}-{effort}"
 

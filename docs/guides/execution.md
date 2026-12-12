@@ -289,82 +289,44 @@ errors one at a time; switch to diagnostics.
 ### Builds and throughput
 
 The objective is useful work done per unit of time. A build costs throughput
-in two ways only: an agent waits on it, or it takes host capacity that a build
-or gate someone is waiting on needs. A build that runs on idle capacity while
-agents do other work costs almost nothing, and it pays twice: it surfaces
-breakage while the fix is still small, and its artifacts are current when
-someone needs them. Laziness is therefore a means, not the rule; pushing every
-downstream build to landing turns breakage into one serial fix loop at the end.
+only when an agent waits on it, or when it takes host capacity that a build or
+gate someone is waiting on needs. Classify each build by who waits on it.
 
-The 2026-10-21/22 Blanc C3 passes showed the blocking cost. After each fix to a
-deep shared module (`Lift/Quiet`, about 700 dependents) a worker rebuilt "X and
-its dependents" in the foreground and then waited, and the model sat idle for
-about 70% of each pass. The 2026-10-23 Jaune pin move showed the other cost:
-nothing downstream had been built speculatively, so the landing build was the
-first to find the breakage, and it took three whole-tree iterations.
-
-Classify each build by who waits on it.
-
-1. **Blocking builds are narrow.** A build that you or another agent will wait
-   on builds only the narrowest target that unblocks the next step: the stale
-   import of the file being edited, or the inputs of the gate about to run.
-   In the inner loop, language-server diagnostics come first; compiling to
-   enumerate errors is never the loop.
-2. **Never wait while useful work remains.** Run every build that takes more
-   than a minute or two in the background, and work meanwhile on known-red
-   modules outside its subtree, on proof design, prose, reviews or the next
-   unit. End a turn to wait only when nothing useful remains.
-3. **Speculative builds run on idle capacity.** After a batch of shared edits,
-   one background `--walk` over their dependents is worth starting, because it
-   finds breakage early and warms artifacts. Start it without `--wait`: on a
-   `DEFER_*` or `LIGHT_ONLY` refusal, skip it and retry at the next natural
-   boundary, so it never queues ahead of blocking work. Batch edits first; one
-   walk over the union replaces one rebuild per edit. Its failed-module list
-   becomes the next to-do list.
+1. **Blocking builds are narrow.** A build that anyone waits on names only the
+   narrowest target that unblocks the next step. In the inner loop,
+   language-server diagnostics come first; compiling to enumerate errors is
+   never the loop.
+2. **Never wait while useful work remains.** Run a build of more than a minute
+   or two in the background and work on something outside its subtree. End a
+   turn to wait only when nothing useful remains.
+3. **Speculative builds run on idle capacity.** Batch shared edits, then start
+   one background `--walk` over the union of their dependents: it finds
+   breakage while the fix is small and leaves artifacts warm. Start it without
+   `--wait`; on a `DEFER_*` or `LIGHT_ONLY` refusal, skip it and retry at the
+   next natural boundary. Its failed-module list becomes the next to-do list.
 4. **Landing confirms; it does not discover.** The whole tree and full
-   catalogue run once, on the landing candidate. With speculative walks done,
-   they should pass. If the landing build fails anyway, fix the failures and
-   build only the failed modules until they are green, then run the landing
-   build once more. Do not iterate whole-tree builds. A fresh probe of the
-   exact candidate is verification enough; do not rebuild to confirm it.
-5. **The master keeps work in flight.** Keep enough independent units running
-   (workers, pseudo-subagents, the other host) that one build, gate or catalogue
-   never stalls the whole operation. Before launching a long build, name what
-   proceeds while it runs. The master itself does host-free work during a
-   long job: design of the next cuts, decision packets, reviews of worker
-   output, and asking whether the job is needed at all. It does not poll on
-   timed wakeups, and it does not pause the other workers without also
-   giving them host-free work. On 2026-11-19 a Jaune refactoring session sat
-   idle for hours while one renaming-check run (snapshot, compare, re-snapshot)
-   was on the critical path.
-6. **Reduce build cost by construction.** Before editing a module whose
-   dependents are most of the tree, count its reverse dependencies; prefer an
-   additive owner or twin downstream of it; if the deep edit is still needed,
-   decide what one rebuild must show and run the trial in a disposable
-   worktree. Elaboration-time cures shorten every later build.
-7. **Measure.** A pass report states how long its agents were blocked on
-   builds, holds or gates, so a change of practice can be judged by its
-   effect on throughput.
-8. **Per-file analysis tools are incremental.** A tool that elaborates or
+   catalogue run once, on the landing candidate. If that build fails, build
+   only the failed modules until they are green, then run it once more. A
+   fresh probe of the exact candidate is verification enough.
+5. **The master keeps work in flight.** Before launching a long build or gate,
+   name what proceeds while it runs. Do not poll it on timed wakeups, and do
+   not pause other workers without giving them host-free work.
+6. **Count reverse dependencies before a deep edit.** Prefer an additive owner
+   or twin downstream of a module most of the tree imports (Blanc's
+   `Lift/Quiet` has about 700 dependents). If the deep edit is still needed,
+   run the trial in a disposable worktree.
+7. **Per-file analysis tools are incremental.** A tool that elaborates or
    analyses Lean files one by one (an exporter, a capture, a linter, a census)
-   runs as a Lake module facet, or keys its cache by Lake's trace hash, so an
-   unchanged file and its unaffected dependents are reused, never
-   re-elaborated. A brief for such a tool requires it, and its report states
-   two times: cold (empty cache) and warm (one file changed). Re-elaborating
-   the whole tree after a small change is a defect to fix, not a cost to
-   accept. The 2026-11-16 Jaune naming capture ran outside Lake and
-   re-elaborated about 250 modules (about 55 min) after a three-file fix while
-   the host sat almost idle.
-   The same holds for the comparison that consumes such captures. It loads and
-   compares only the modules a change touches and their dependents, one module
-   or environment at a time, never every environment at once. Fix a tool that
-   violates this **before** the campaign that will run it repeatedly. Never
-   change a capture or comparison tool while its captures are in flight: the
-   change invalidates them. On 2026-11-19 the unfixed naming tool cost one
-   relocation check about six hours. Each check made a 3,278 s cold snapshot.
-   One whole-tree compare stalled at the 14 GiB scope limit at more than 15 GB.
-   A mid-run tool change voided both snapshots. One environment still needed
-   more than 14 GiB.
+   runs as a Lake module facet, or keys its cache by Lake's trace hash, and
+   its report states cold and warm times. The comparison that consumes its
+   captures loads only the modules a change touches and their dependents.
+   Fix a tool that violates this before the campaign that will run it
+   repeatedly, and never change a capture or comparison tool while its
+   captures are in flight.
+
+A pass report states how long its agents were blocked on builds, holds or
+gates. The incidents these rules answer (2026-10-21 to 2026-11-19) are in this
+file's Git history before 2026-12-13.
 
 Bare `lake build`, MCP `lean_build`, `lean_profile_proof`, language-server
 dependency builds, and startup cache downloads are refused or disabled. The

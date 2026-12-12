@@ -96,55 +96,37 @@ handoff rehearsal below and as the `continuity` audit kind.
 
 ## Compact continuity
 
-Keep current state as a replacement summary, not an accumulating transcript.
-At each green checkpoint, replace superseded status and next-step prose rather
-than prepending another dated account. The current state must carry the active
-objective, exact source/worktree/branch, accepted evidence, unresolved outcomes,
-open decisions and findings, ownership, and next coherent unit. A completion
-report maintains one condition-to-evidence table; it need not replay the work.
-
-Keep detailed commands and terminal verdicts in the evidence artifact, with a
-short result and exact pointer in the state/report. Record a fact once in its
-canonical owner and refer to it from other surfaces. Stack entries carry short checkpoint/next fields and a state/report pointer,
-not a copy of the whole report. Use `master stack update` at green boundaries.
+Keep current state as a replacement summary, not an accumulating transcript:
+at each green checkpoint, replace superseded status and next-step prose. The
+current state carries the active objective, the exact source/worktree/branch,
+accepted evidence, unresolved outcomes, open decisions and findings,
+ownership, and the next coherent unit. Record a fact once in its canonical
+owner and point to it from other surfaces. Stack entries carry short
+checkpoint/next fields and a state/report pointer; use `master stack update`
+at green boundaries.
 
 Before removing historical prose from a current document, verify its exact
-prior bytes are committed and recoverable. Leave the immutable commit and
-repository-relative path (retrieve with `git show COMMIT:PATH`), or a verified
-immutable archive pointer for non-Git evidence. A mutable branch name or a
-client transcript is not enough. Preserve the disposition of failed attempts
-and any caveat that qualifies current acceptance in the current summary.
-Never compact away a reserved decision, open finding, unfulfilled condition,
-semantic limit, or ownership boundary. Do not rewrite the authoritative event
-log, user intent, independent audits, or raw evidence to reduce reading cost.
-Private master data stays private; this rule never authorizes committing it.
+prior bytes are committed and recoverable, and leave the immutable commit and
+repository-relative path, or a verified immutable archive pointer for non-Git
+evidence; a mutable branch name or a client transcript is not enough. Never
+compact away a reserved decision, open finding, unfulfilled condition,
+semantic limit, ownership boundary, the disposition of a failed attempt, or a
+caveat that qualifies current acceptance. Do not rewrite the authoritative
+event log, user intent, independent audits, or raw evidence to reduce reading
+cost. Private master data stays private; this rule never authorizes
+committing it.
 
 Start with `python3 -m creme master stack list` and
 `python3 -m creme master digest --focused --human`; on a shared stack run
 `python3 -m creme master stack sync` first (reads never fetch), and use
-`--mine` to see this host's work. The stack lists all live
-goals in their explicit order. The digest preserves that order, bounds prose
-previews, and lists every open decision/finding ID. `master stack next`
-selects active work first, otherwise the first ready goal without dependencies;
-it does not start or preempt work. Follow the displayed continuation command
-to page goals. Retrieve an exact full record with `master digest --goal ID`,
-`--decision ID`, or `--finding ID` (prefix each with `python3 -m creme`). The
-original unfiltered JSON digest remains available for existing consumers.
-
-Retrieve the complete records for selected goals and every open decision/finding
-before allocation. Explicit
-omission counts and truncation markers are navigation cues, not permission to
-ignore obligations. Read the named goal/brief and applicable authorities in
-full; retrieve historical artifacts only when an unresolved question needs
-them. Avoid dumping all of board.json or replaying every completed goal on
-ordinary re-entry. No summary grants lease authority or replaces gate evidence.
-
-Use the normal checkpoint and handoff review to maintain this discipline;
-do not add a word-count gate or a separate summarization campaign. Concision
-serves quality: keep necessary details even when they exceed a preferred size.
-A worker return should state what changed since its last checkpoint, the
-condition/evidence result, unresolved issues and next step. The durable report
-supplies the complete evidence rather than being copied into each message.
+`--mine` to see this host's work. `master stack next` selects active work
+first, otherwise the first ready goal without dependencies; it does not start
+or preempt work. Retrieve an exact full record with `master digest --goal ID`,
+`--decision ID`, or `--finding ID` (prefix each with `python3 -m creme`), and
+retrieve the complete records for selected goals and every open
+decision/finding before allocation: omission counts and truncation markers
+are navigation cues, not permission to ignore obligations. No summary grants
+lease authority or replaces gate evidence.
 
 ## Master entry: master or reader
 
@@ -359,14 +341,8 @@ the goal store, and never a merge or implicit publication. It never writes
 under `master/`. It reports twice: in files — commits on its branch, a state
 brief, a report, evidence — and in its return value to the master.
 
-Master liveness monitoring follows the client-specific protocol in
-[the briefs guide](briefs.md#liveness-bounded-waits-and-heartbeats). Use native
-worker or task notifications when the active client exposes them; use bounded
-status and artifact checks when the harness is quiet or lacks a notification
-channel. Before replacing a stalled worker, inspect its live handle and follow
-the stop, terminal-status, and cleanup rule in the [briefs
-guide](briefs.md#liveness-bounded-waits-and-heartbeats); a timeout or frozen
-artifacts alone do not establish termination.
+Liveness, and what to do before replacing a stalled worker, are in
+[the briefs guide](briefs.md#liveness-bounded-waits-and-heartbeats).
 
 The master accepts a worker's result only on evidence: the catalogue's
 verdict on the exact candidate commit, the diff, and the report's
@@ -391,13 +367,7 @@ the host and its remotes: creating, pruning, and removing per-goal worktrees;
 fetching remotes; merging or fast-forwarding remote tracking, join, and worker
 branches; committing and pushing goal, stack, host-comms and attribution branches; and
 merging to or pushing a sibling's default branch under the protocol below. Do
-not ask the user for conversational confirmation of these operations. In
-clients whose command-approval cache matches by binary and subcommand prefix
-(such as Antigravity), invoke `git -C PATH <subcommand> ...` and
-`~/creme/scripts/creme <subcommand> ...` as standalone single commands without
-shell chaining (`cd ... &&`, `&&`, `;`), variable expansion, or command
-substitution, so a one-time "Always Allow" approval covers subsequent Git and
-Creme operations.
+not ask the user for conversational confirmation of these operations.
 
 Only the master merges to a sibling's default branch, and only in this
 order. Every step is evidence on the exact candidate, never on the branch

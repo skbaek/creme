@@ -52,38 +52,23 @@ mechanism it offers; the guide does not restate a repository's catalogue.
 
 ### Liveness: bounded waits and heartbeats
 
-For every client: a long gate or build runs as one tracked command, with output
-going to a log file from the first attempt — never detached behind a
-`sleep N; check` loop or `nohup`. A timeout is not completion and never
-authorizes restarting a process that may still be live. How a master learns
-that a worker is alive differs by client, so the liveness clauses a brief
-carries do too:
+A long gate or build runs as one tracked command, with output going to a log
+file from the first attempt — never detached behind a `sleep N; check` loop or
+`nohup`. A timeout is not completion and never authorizes restarting a process
+that may still be live. When a worker appears stalled, inspect its actual live
+command or task handle; frozen artifacts and an unanswered status pulse do not
+establish that it ended. Stop a genuinely stalled owned worker through
+supported controls, then confirm terminal status and cleanup before assigning
+replacement ownership.
 
-When a worker appears stalled, inspect its actual live command or task handle;
-frozen artifacts and an unanswered status pulse do not establish that it ended.
-Use supported controls to stop or interrupt a genuinely stalled owned worker,
-then confirm terminal status and cleanup before assigning replacement
-ownership. An observation timeout alone never authorizes a restart.
-
-- **Claude Code.** The harness does the liveness work: `run_in_background`
-  and `Monitor` notify on completion, `sleep N; cmd` is blocked, contexts
-  auto-compact, and a stalled subagent returns as a failed task that a message
-  to the same agent resumes. A worker idles on a background command only when
-  no known-red or design work outside that command's subtree remains. When it
-  does idle, it returns an interim result and is resumed by message. Briefs carry no poll
-  caps, heartbeat files or hand-off rule.
-- **Codex.** Native collaboration messages and worker-completion delivery
-  reach the master. For a healthy tracked worker, briefs do not require
-  periodic master polling, heartbeat-file churn, or a fixed poll cap that
-  forces checkpoint and re-dispatch. Use the notifications the active harness
-  actually exposes; if it is quiet or lacks them, use bounded status checks
-  and escalate only when the worker appears stalled. A long command still runs
-  as one tracked operation with a durable log, and a timeout never means that
-  the process ended. A Codex brief opens with one compaction-safe line naming
-  the brief's own absolute path and the worktree's `STATE-BRIEF.md`; re-read
-  those after every compaction before the next action. Keep durable green
-  checkpoints and hand off when the context no longer supports the next
-  coherent unit.
+Use the notifications the client's harness exposes (Claude Code's background
+tasks and failed-task returns, Codex's worker-completion delivery) instead of
+polling, and bounded status checks only where it exposes none. Briefs carry no
+poll caps or heartbeat files. A worker left with nothing useful to do while a
+background command runs returns an interim result and is resumed by message. A
+Codex brief opens with one compaction-safe line naming the brief's own
+absolute path and the worktree's `STATE-BRIEF.md`, to re-read after every
+compaction.
 
 ## Sizing a worker
 

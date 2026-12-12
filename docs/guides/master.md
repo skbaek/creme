@@ -9,24 +9,20 @@ is the master's job, is pre-authorized by master entry, and is not surfaced to
 the user unless the master needs a decision only the user can make.
 
 The master is a **role over durable state, not a session**. Sessions die,
-compact, and change client. The state lives in files any client can read, and
-the session is a view onto it. A new session becomes the master by reading
-that state and taking the lease; the previous one stops being the master by
-writing its state and releasing the lease. Exactly one holds the lease at a
-time, and the launcher enforces that.
+compact, and change client; the state lives in files any client can read. A
+new session becomes the master by reading that state and taking the lease, and
+the previous one stops by writing its state and releasing the lease. Exactly
+one holds the lease at a time, and the launcher enforces that.
 
 The named goal, the sibling gate catalogues, and the
-[execution guide](execution.md) (the Lean, build, and evidence contract) keep
-their authority. This guide adds the
-layer above them: who may act without asking, what must be written down, and
-how the work is checked when nobody is reading reports.
+[execution guide](execution.md) keep their authority. This guide adds who may
+act without asking, what must be written down, and how the work is checked
+when nobody is reading reports.
 
 ## Durable state
 
-The master-session record always lives at `$GOAL_STORE/master/`.
-`$GOAL_STORE` is a logical name here: Creme resolves its real path from the
-ignored host profile, so the record never has to contain the path needed to
-find itself. There is no repository-relative or home-directory fallback. If
+The master-session record always lives at `$GOAL_STORE/master/`; Creme
+resolves the real path from the ignored host profile. There is no fallback: if
 no goal store is configured, persistent master mode is unavailable.
 
 The entire `master/` subtree is host-local runtime state. If the goal store is
@@ -63,18 +59,11 @@ and evidence remain valid artifacts referenced by stack entries.
 The tracked [generic runtime layout](../../templates/master-runtime/README.md)
 documents this shape without containing a host record.
 
-Every record directory is mode `0700`; every record file is mode `0600`.
-Files written by a client tool often start `0644`: the lease holder's
-`master event` tightens owned record files and directories under the
-record lock (never loosening, never following a symlink, never touching a
-foreign-owned node) and lists them in `modes_normalized`, while read-only
-commands refuse with the offending path, its mode, and the `chmod` that
-fixes it.
-
-A record that still holds pre-master legacy nodes (`migration.json`,
-`migration-backups/`, `board.md`, `log.md`, `observations.md`) refuses every
-read and names the fix, `python3 -m creme master retire-migration --apply`,
-run as master.
+Record directories are mode `0700` and record files `0600`. The lease
+holder's `master event` tightens owned ones and lists them in
+`modes_normalized`; read-only commands refuse with the offending path and the
+`chmod` that fixes it. A record that still holds pre-master legacy nodes
+refuses every read and names the fix.
 
 Writer ordering, the retirement transaction, lease identity, and the
 reconciliation readings are in
@@ -88,11 +77,10 @@ commands belong in the separately ignored `.creme/host-guidance.md`; the
 ignored host profile and semaphore state remain bootstrap/runtime
 infrastructure rather than part of the master record.
 
-The record is the **locus of continuity**. A master session is ephemeral by
-design: it is a view onto the record, and the test of the record is that a
-fresh session of any client on the same host can continue from it alone, with
-nothing reconstructed from a predecessor's memory. That test is run as the
-handoff rehearsal below and as the `continuity` audit kind.
+The test of the record is that a fresh session of any client on the same host
+can continue from it alone, with nothing reconstructed from a predecessor's
+memory. That test is run as the handoff rehearsal below and as the
+`continuity` audit kind.
 
 ## Compact continuity
 
@@ -130,16 +118,14 @@ lease authority or replaces gate evidence.
 
 ## Master entry: master or reader
 
-A session launched with Creme as its project does not enter the role on its
-own. Unconditional start-up reads and a lease attempt cost every session
-tokens, and most sessions never need the role. A session therefore runs this
-protocol only when the user explicitly directs it to start as master. Until
-then it is an ordinary session with a reader's limits: it may read anything,
-run light analysis, converse, and do what the user asks, but it must not write
-under `master/`, merge or push a default branch, spawn workers, or take goal
-holds for heavy work. If a request needs one of those, it says so and asks
-whether to enter as master; it never enters unasked. Workers, including
-pseudo-subagents a master dispatches, never run this protocol.
+A session runs this protocol only when the user explicitly directs it to
+start as master. Until then it is an ordinary session with a reader's limits:
+it may read anything, run light analysis, converse, and do what the user asks,
+but it must not write under `master/`, merge or push a default branch, spawn
+workers, or take goal holds for heavy work. If a request needs one of those,
+it says so and asks whether to enter as master; it never enters unasked.
+Workers, including pseudo-subagents a master dispatches, never run this
+protocol.
 
 On the user's direction to start as master, the session runs:
 
@@ -200,21 +186,16 @@ because reality has drifted. When the discrepancies exceed one event's row
 cap, the recorded `reconciliation` opens with a census row whose totals, not
 the number of rows after it, are what was observed.
 
-The user's rule is therefore simple: at most one session does agentic work at
-a time. To replace the master, wind it down or close its tab, then open a new
-session from `~/creme` with whichever client and direct it to start as master.
-Auditor sessions are launched from outside `~/creme` and never run this
-protocol.
-
-The launch shape is client-specific — `claude` from `~/creme`, or the Codex
-project whose primary folder is Creme — and is documented in
-[client discovery](../client-discovery.md). The protocol above is not.
+At most one session does agentic work at a time. To replace the master, wind
+it down or close its tab, then open a new session from `~/creme` with
+whichever client and direct it to start as master. Auditor sessions are
+launched from outside `~/creme` and never run this protocol. The launch shape
+of each client is in [client discovery](../client-discovery.md).
 
 ## The lease
 
-The lease is a fourth kind of semaphore record, kept in `master.json` beside
-the hold state under the same mutex. It charges no memory and never affects
-admission; it exists only so that two masters cannot coexist.
+The lease exists only so that two masters cannot coexist. It charges no
+memory and never affects admission.
 
 ```sh
 ~/creme/.semaphore/semaphore master-acquire --client codex --note "..." [--lease SECS]
@@ -428,16 +409,10 @@ attention, and a decision the user could have delegated is a decision the
 master should have made. The mirror failure is as real: a product decision
 resolved three layers down and never written anywhere. The log is what makes
 both safe. Every decision the master or a worker resolves on its own gets a
-`decision` event:
-
-```
-## 2026-09-04T15:02Z decision — <one-line title>
-- what: the choice made
-- why: the reasoning, in two or three sentences
-- alternatives: what else was defensible and why it lost
-- reversible: yes | no — and the exact undo if yes
-- evidence: commit, gate output, or document this rests on
-```
+`decision` event (`python3 -m creme master event`): the choice, the reasoning
+in two or three sentences, what else was defensible and why it lost, whether
+it is reversible with the exact undo, and the commit, gate output, or document
+it rests on.
 
 Reserved for the user, and only these:
 

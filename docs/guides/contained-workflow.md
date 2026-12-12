@@ -81,13 +81,9 @@ Do not add such a recipe until the repository preserves compilation ownership.
 
 ## Ownership and limits
 
-The systemd service owns the same private lock used by contained builds. It
-holds that lock through preflight, exclusive adaptive admission, command exit,
-and release. A lost outer client cannot release it. The command inherits the
-lock descriptor to preserve exclusion if its supervisor disappears. Systemd
-uses control-group termination and the profile's pinned emergency memory limit
-(8 GiB by default), zero Blanc swap
-or 1 GiB Jaune swap, and the existing Lean slice and OOM group policy.
+How the service holds its lock and contains the command, and how recovery
+checks an interrupted record, are in
+[build admission](../maintainer/build-admission.md#contained-workflow-service).
 
 Admission failure executes no recipe. The prospective owner is fsynced in an `ADMITTING` record before acquisition,
 then marked `RUNNING`. Normal completion records the command and
@@ -123,24 +119,14 @@ smaller batches with `--walk`; probes remain read-only and cannot use `--wait`.
 Neither option accepts resource properties, command paths, or environment input.
 
 An ordinary retry of an explicitly selected registered recipe performs that
-supported recovery inside the fixed workflow service. Before changing the old
-record it verifies the exact `creme-contained-workflow.service` cgroup, acquires
-the shared broker lock inherited by recipe children, and validates the complete
-record against the pinned recipe set. Recovery is limited to `ADMITTING`,
-`RUNNING`, and `RELEASE_FAILED` records whose unit is exact and whose owner is a
-unique `workflow-` label followed by 32 lowercase hexadecimal digits. It then
+supported recovery inside the fixed workflow service. It then
 uses the existing exact-owner `hard-release` action. Only its normal success or
 the exact `matching hard hold not found` response is accepted; every other
 response leaves the prior record unresolved and starts no recipe.
 
 Recovery records the interrupted result as `RECOVERED_UNKNOWN`, never as a
-successful or idle execution. The complete previous record and exact release
-response are atomically preserved in a separate owner-derived file under the
-broker's private state directory before `workflow-last.json` changes. This
-makes a retry idempotent if interruption occurs after release, and keeps the
-unknown prior outcome inspectable after the new job overwrites the last-record
-slot. The newly requested operation then starts normally; the interrupted
-operation is never replayed automatically. A wrong unit, live inherited lock,
+successful or idle execution. The newly requested operation then starts
+normally; the interrupted operation is never replayed automatically. A wrong unit, live inherited lock,
 missing field, linked or malformed record, foreign owner label, recipe mismatch,
 or unrecognized release response remains a refusal. Do not delete or edit these
 records as a recovery substitute.

@@ -48,12 +48,11 @@ file; substantial work retains its existing contract and evidence owners.
 ## Authority and recovery
 
 Only an authenticated master writes. Commands renew and recheck lease authority
-inside the existing record lock; workers return results to the master. Writes
-first publish a bounded `.goal-stack-pending.json` journal, then the immutable
-`archive/goal-stack/transitions/REVISION.json` receipt, then atomically replace
-the manifest, and finally remove the journal. An interrupted transaction is
-finished by `master stack recover` (or the next authorized mutation). Readers
-refuse a pending transaction. Conflicting receipts or a manifest changed
+inside the existing record lock; workers return results to the master. The
+publication order is in
+[goal-stack internals](../maintainer/goal-stack.md#write-transaction). An
+interrupted transaction is finished by `master stack recover` (or the next
+authorized mutation). Readers refuse a pending transaction. Conflicting receipts or a manifest changed
 outside the pending transaction refuse for explicit reconciliation.
 
 Do not hand-edit receipts, revisions, or the publication journal. Ignore the
@@ -89,8 +88,7 @@ decisions/findings without scanning historical backlogs. No reader acquires
 master authority to perform this check. Record the migration inventory and
 rehearsal evidence in the goal report.
 
-Shared record reads use read-only lock descriptors. If a sandbox cannot inspect
-the live semaphore, the digest still exposes validated durable goals, decisions
+If a sandbox cannot inspect the live semaphore, the digest still exposes validated durable goals, decisions
 and findings, with lease state explicitly `unavailable` rather than absent.
 That descriptive view grants no master authority; normal lease acquisition and
 mutation checks remain mandatory.
@@ -131,9 +129,7 @@ referring to it unqualified, or the other host's stack refuses to load.
 store's origin that shares no history with its default branch: it holds only
 `goal-stack.toml`, `archive/goal-stack/transitions/` and a `.gitignore` for the
 journal. Each host checks it out as a Git worktree at `$GOAL_STORE/.goal-stack/`
-(ignored on the default branch). Pushing it never pushes the default branch,
-so a host whose default branch carries private history still shares the
-stack. One commit is one revision with its receipt.
+(ignored on the default branch).
 
 **Writes are compare-and-swap.** Every mutation (under the host's own lease,
 lock and journal, as before) fetches the canonical branch, verifies that the
@@ -147,9 +143,7 @@ entry it touches is field-for-field unchanged (a `push` ID still absent), and
 for `move`, `reorder` or a positioned `push` the live order is unchanged;
 otherwise it refuses with "stack advanced on host Y (revision A -> B): ...;
 re-read". The refusal leaves the local copy synced, so the re-read is local.
-A rejected push (another host won the race) drops the never-published local
-commit and re-prepares by the same rule. An unreachable origin refuses and
-writes nothing. Receipts carry `actor.host` and `prepared_revision`; published
+An unreachable origin refuses and writes nothing. Receipts carry `actor.host` and `prepared_revision`; published
 receipts are never edited or renumbered.
 
 **Reads never touch the network.** They show this host's copy at its last

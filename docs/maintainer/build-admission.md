@@ -336,3 +336,30 @@ one second later) in these cases:
 A stop writes an `lsp_worker` row to the build ledger (`exit` is the negated
 signal, `peak_rss_mib` the footprint that decided it). It also writes one
 `creme lean-mcp: stopped …` line to the server's stderr.
+
+## Contained workflow service
+
+Moved verbatim from [the contained-workflow guide](../guides/contained-workflow.md#ownership-and-limits)
+on 2026-12-13.
+
+The systemd service owns the same private lock used by contained builds. It
+holds that lock through preflight, exclusive adaptive admission, command exit,
+and release. A lost outer client cannot release it. The command inherits the
+lock descriptor to preserve exclusion if its supervisor disappears. Systemd
+uses control-group termination and the profile's pinned emergency memory limit
+(8 GiB by default), zero Blanc swap
+or 1 GiB Jaune swap, and the existing Lean slice and OOM group policy.
+
+Before changing the old
+record it verifies the exact `creme-contained-workflow.service` cgroup, acquires
+the shared broker lock inherited by recipe children, and validates the complete
+record against the pinned recipe set. Recovery is limited to `ADMITTING`,
+`RUNNING`, and `RELEASE_FAILED` records whose unit is exact and whose owner is a
+unique `workflow-` label followed by 32 lowercase hexadecimal digits.
+
+The complete previous record and exact release
+response are atomically preserved in a separate owner-derived file under the
+broker's private state directory before `workflow-last.json` changes. This
+makes a retry idempotent if interruption occurs after release, and keeps the
+unknown prior outcome inspectable after the new job overwrites the last-record
+slot.

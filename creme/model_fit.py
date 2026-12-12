@@ -1,6 +1,6 @@
 """Per-client model/effort fit tables: format, derivation, validation, recording.
 
-Creme owns the method only (docs/guides/model-fit.md). The tables themselves,
+Creme owns the method only (docs/archive/model-fit.md). The tables themselves,
 with every observation, live in the goal store at
 ``$GOAL_STORE/model-fit/<client>.md``. Nothing in this module states how well
 any model does; it only checks that a table says what its observations say.
@@ -587,7 +587,7 @@ def skeleton(client: Client) -> str:
 
 This file compares {client.title} model/effort options with each other only. The method, the
 task-type vocabulary, the observation format, and the selection rule are in Creme's
-`docs/guides/model-fit.md`; the generated summary below is derived from the observations at
+`docs/archive/model-fit.md`; the generated summary below is derived from the observations at
 the end of this file by `python3 -m creme model-fit summarize`, and
 `python3 -m creme model-fit validate` refuses a summary that does not match them.
 

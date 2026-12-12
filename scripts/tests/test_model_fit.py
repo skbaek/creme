@@ -247,14 +247,10 @@ class ModelFitTest(unittest.TestCase):
     def test_pointer_rule_and_path_constant_are_documented(self):
         self.assertEqual(model_fit.TABLE_DIR, "model-fit")
         self.assertEqual(model_fit.POINTER, "$GOAL_STORE/model-fit/<client>.md")
-        def flat(name: str) -> str:
-            return " ".join((ROOT / "docs/guides" / name).read_text(encoding="utf-8").split())
-
-        briefs, master, method = flat("briefs.md"), flat("master.md"), flat("model-fit.md")
-        for text in (briefs, master, method):
-            self.assertIn(model_fit.POINTER, text)
-        for text in (briefs, master):
-            self.assertIn("(model-fit.md)", text)
+        # The episode runtime's guide is archived; the live guides point to
+        # docs/guides/model-selection.md instead.
+        method = " ".join((ROOT / "docs/archive/model-fit.md").read_text(encoding="utf-8").split())
+        self.assertIn(model_fit.POINTER, method)
         for task in model_fit.TASK_TYPES:
             self.assertIn(f"`{task}`", method)
         for client in model_fit.CLIENTS:

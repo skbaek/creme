@@ -76,34 +76,29 @@ Choose each worker's model and effort for the **hardest non-delegable judgment**
 in its brief, not for the total volume of mechanical work. Volume is what more
 workers are for; only judgment justifies a higher rung.
 
-**Episode evidence is optional.** When the master wants a measured comparison
-between settings, [model fit](model-fit.md) records the task before dispatch
-(`model-fit episode prepare`) and joins run evidence, episode cost and verified
-milestones at the master's normal acceptance. An ordinary dispatch needs none
-of it. Legacy exception rows at `$GOAL_STORE/model-fit/<client>.md` remain
-available for qualitative drill-down; they are not all-run calibration data.
+The models that exist, and the efforts each takes, are in the shared
+[live table](model-selection.md#live-models) (`python3 -m creme fit models`).
+How your own recent dispatches went is in your journal and assessment
+(`python3 -m creme fit show`); log each returned dispatch there, as
+[model selection](model-selection.md) describes.
 
-Sizing is a dispatch decision made against the client's currently available
-offerings, not a property of the goal. Recheck the installed client's models
-and selectors at launch. A renamed or retired model may be replaced by its
-closest current equivalent, with the substitution and the effective effort
-recorded in the board and the state brief. Never fall back silently to a
-client default. A goal may fix a configuration as a reserved decision; then it
-binds. A **Recommended lead configuration** section in an older goal document
-is advisory: it records the author's sizing judgment at authoring time.
+Sizing is a dispatch decision, not a property of the goal. Dispatch only
+models in the live table, and record the model and effort actually used in the
+state brief. Never fall back silently to a client default. A goal may fix a
+configuration as a reserved decision; then it binds. A **Recommended lead
+configuration** section in an older goal document is advisory: it records the
+author's sizing judgment at authoring time.
 
-**The default is the standard model; escalate effort before model.** Two tiers
-matter, whatever a client calls them: the standard model for everyday work and
-review (Claude Code: Opus; Codex: Sol, with Terra or Luna for efficient bounded
-work whose route and falsifier are already clear), and the frontier model for
-the hardest judgment that cannot be packetized (Claude Code: Fable; Codex:
-Astra). When a standard-model worker thrashes or does not converge, raise
-effort within the same model one rung at a time (`medium` → `high` → `xhigh`)
-before moving to the frontier model, and justify a frontier dispatch in one
-line in the master log. After the hard boundary becomes mechanical,
-de-escalate the effort rather than the model and re-dispatch the remainder to
-smaller workers. This is a cost-of-power rule, not a capability ranking, and
-not a reason to under-size a genuinely frontier judgment.
+**The default is the standard model; escalate effort before model.** The
+live table marks each client's standard tier, for everyday work and review,
+its frontier tier, for the hardest judgment that cannot be packetized, and its
+light tier, for bounded work whose route and falsifier are already clear. When
+a standard-model worker thrashes or does not converge, raise effort within the
+same model one rung at a time before moving to the frontier model. After the
+hard boundary becomes mechanical, lower the effort rather than the model and
+re-dispatch the remainder to smaller workers. This is a cost-of-power rule,
+not a capability ranking, and not a reason to under-size a genuinely frontier
+judgment.
 
 `max` is for one coupled chain that cannot be safely packetized; compare it
 against `xhigh`, since more effort can add latency without a measured gain. An
@@ -121,9 +116,7 @@ reviewer roles should be dispatched accordingly.
   `model` parameter chooses the model, so the profiles are one per role and
   effort (`worker-high`, `reader-xhigh`, `reviewer-max`). Pass `model`
   explicitly: an omitted one inherits a default, which is a dispatch nobody
-  chose. Current releases: Fable 5.2 (`claude-fable-5-2`), Opus 5.5
-  (`claude-opus-5-5`), Sonnet 5.5 (`claude-sonnet-5-5`) and Haiku 5.5
-  (`claude-haiku-5-5`); model-fit refuses any other Claude release.
+  chose.
 - **Codex.** The native spawn tool selects model and reasoning effort
   directly, so a role comes from the brief; check the live tool schema before
   dispatch. With `collaboration.spawn_agent`, an explicit override requires
@@ -133,13 +126,10 @@ reviewer roles should be dispatched accordingly.
   need sandbox escalation, check what task authorization its context will
   retain, and if that cannot be preserved, have the master launch that unit
   itself from the outset. This is a dispatch choice before any denial, not a
-  route around one. Current releases: 6.2 Sol (`gpt-6.2-sol`), 6.3 Astra
-  (`gpt-6.3-astra`), 6.1 Terra (`gpt-6.1-terra`) and Luna (`gpt-6-luna`).
+  route around one.
 - A reader or reviewer brief restricts the work; that alone does not establish
   a harness-enforced read-only sandbox.
 - A pseudo-subagent of another provider is for work that genuinely needs a
   different provider, such as an independent review. It is never a rung on
   this ladder, a way to save tokens, or a fallback when a client is busy or
   out of quota; see [the master guide](master.md#workers).
-
-These names are a snapshot; recheck them at launch.

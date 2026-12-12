@@ -18,7 +18,7 @@ The primitives in this module reject unmet dependencies transactionally.
 model_fit_runtime supplies the durable retry inbox, pre-outcome declaration
 ordering, automatic reconciliation, policy configuration and bounded summaries.
 model_fit_adapters supplies broker/native capture, and model_fit_efficiency
-owns confidence and selection mathematics. See docs/guides/model-fit.md for the
+owns confidence and selection mathematics. See docs/archive/model-fit.md for the
 normal one-acceptance workflow, route capabilities and conditional guarantees.
 """
 

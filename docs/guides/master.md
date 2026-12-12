@@ -311,10 +311,8 @@ effort for its hardest non-delegable judgment, preferring the standard model
 and escalating effort within it before reaching for the frontier one, as
 [the briefs guide](briefs.md) describes; that guide holds the brief contract
 and the model-and-effort ladder the goal document no longer carries.
-The [episode model-fit workflow](model-fit.md) is there when the master wants
-a measured comparison between settings; an ordinary dispatch does not need
-it. Legacy narrative exceptions at `$GOAL_STORE/model-fit/<client>.md` are
-historical, never statistical denominators; workers never accept themselves.
+Read your own dispatch record before choosing and log each returned dispatch,
+as [model selection](model-selection.md) describes.
 
 Workers are native by default: a master uses its own client's subagents, and
 when that client's tokens run low the master winds down and a session of

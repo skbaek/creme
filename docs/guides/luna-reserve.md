@@ -60,9 +60,8 @@ the `gpt-reserve` catalogue lists, and admission re-checks the live catalogue.
 The reserve serves its own Luna release, which can lag the regular `luna`
 model: `status` prints it as `model=` on the reserve line (the bucket's
 `normalModelSlug`; `gpt-5.6-luna` as of 2026-09-25, while regular Luna is
-GPT-6). Effort comes from the [episode runtime](model-fit.md)
-(`start --episode ID`); a new reserve model is a new population identity, and
-the `luna-reserve` columns of `$GOAL_STORE/model-fit/codex.md` are historical.
+GPT-6). A master logs a returned run in its own journal with
+`fit log --harness luna-reserve` ([model selection](model-selection.md)).
 As a cold default, start write and Lean runs at `high` and read-only runs at
 `medium`, and on a Lean proof failure retry the same thread at `xhigh`
 (`stop`, then `resume THREAD --effort xhigh`) before re-routing. The prose

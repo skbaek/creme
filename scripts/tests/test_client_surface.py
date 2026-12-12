@@ -446,8 +446,15 @@ class ClientSurfaceTest(unittest.TestCase):
             'fork_turns="none"',
         ):
             self.assertIn(required_concept, guide)
-        for model in ("Astra", "Sol", "Luna", "Fable", "Opus"):
-            self.assertIn(model, guide)
+        # Model names live in one place, the shared live table, which the
+        # guide points to and which marks the tiers the sizing rule uses.
+        self.assertIn("(model-selection.md#live-models)", guide)
+        from creme import fit
+
+        tiers = {(row["harness"], row.get("tier")) for row in fit.load_live(ROOT)}
+        for client in ("claude", "codex"):
+            for tier in ("standard", "frontier"):
+                self.assertIn((client, tier), tiers)
 
     def test_lean_task_wind_down_is_part_of_the_execution_contract(self) -> None:
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")

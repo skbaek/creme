@@ -271,10 +271,7 @@ then the targets. A `--wait` for the whole closure that runs out
 build, priced on exactly its own stale set; a refused or retracted batch is
 halved down to one module, and no estimate is lowered for a batch. The walk
 stops at the first unit that fails, is refused as a single module, or retracts
-twice, and names the modules left unbuilt. A Luna Lean session may use the
-same walk: the plain form and `lake-build GOAL --walk [--wait N] -- MODULES`
-are the only build commands its broker approves by rule. Batching and retry
-order are in
+twice, and names the modules left unbuilt. Batching and retry order are in
 [build admission](../maintainer/build-admission.md#walk-batching-and-retry-order).
 
 The wrapper prints failed and warning jobs (bounded), Lake's verdict, and a

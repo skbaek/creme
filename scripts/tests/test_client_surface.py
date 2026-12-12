@@ -432,35 +432,22 @@ class ClientSurfaceTest(unittest.TestCase):
         self.assertNotRegex(setup, r"/home/[^/]+/")
 
     def test_briefs_guide_keeps_model_effort_contract(self) -> None:
-        guide = (ROOT / "docs/guides/briefs.md").read_text(encoding="utf-8")
+        guide = " ".join(
+            (ROOT / "docs/guides/briefs.md").read_text(encoding="utf-8").split()
+        )
         for required_concept in (
+            "hardest non-delegable judgment",
+            "Never fall back silently to a client default",
             "Recommended lead configuration",
-            "required but advisory",
-            "The six-selector model",
-            "The intelligence ceiling",
-            "not a sixth intelligence rung",
-            "automatic multi-agent orchestration",
-            "Ultra: Max reasoning with automatic task delegation",
-            "recheck its effective lead effort at launch",
-            "client-visible model name",
-            "https://learn.chatgpt.com/docs/models",
-            "https://developers.openai.com/api/docs/guides/latest-model",
+            "escalate effort before model",
+            "raise effort within the same model one rung at a time",
+            "is not a higher effort",
+            "Pass `model` explicitly",
+            'fork_turns="none"',
         ):
             self.assertIn(required_concept, guide)
-        self.assertNotIn(
-            "Extra-High-class lead reasoning plus automatic", guide
-        )
-        for model in ("Astra", "Sol", "Luna", "Fable", "Opus", "muse-spark"):
+        for model in ("Astra", "Sol", "Luna", "Fable", "Opus"):
             self.assertIn(model, guide)
-        for selector in (
-            "Light",
-            "Medium",
-            "High",
-            "Extra High",
-            "Max",
-            "Ultra",
-        ):
-            self.assertIn(selector, guide)
 
     def test_lean_task_wind_down_is_part_of_the_execution_contract(self) -> None:
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")

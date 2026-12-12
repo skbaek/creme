@@ -263,7 +263,7 @@ Not demonstrated:
   `session/setModel` take it; no subagent spawn params exist in the stable or
   experimental schema) and effort is launch-only, so no preset file or spawn
   flag can select them per worker. See
-  [the briefs guide](guides/briefs.md#model-choice).
+  [the briefs guide](guides/briefs.md#client-mechanics).
 
 Muse exports no stable session identifier of its own, so master identity is
 the neutral `CREME_MASTER_SESSION_ID` the launcher is started with. The

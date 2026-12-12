@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from creme import idle_workers, semaphore
 from creme.adapters import get_adapter
 from creme.adapters.base import Adapter
 from creme.adapters.darwin import DarwinAdapter

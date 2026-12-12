@@ -247,7 +247,7 @@ session from `~/creme` with whichever client and direct it to start as master.
 Auditor sessions are launched from outside `~/creme` and never run this
 protocol.
 
-The launch shape is client-specific — `claude` or `muse` from `~/creme`, or the Codex
+The launch shape is client-specific — `claude` from `~/creme`, or the Codex
 project whose primary folder is Creme — and is documented in
 [client discovery](../client-discovery.md). The protocol above is not.
 
@@ -402,7 +402,7 @@ denominators; workers never accept themselves.
 Workers are native by default: a master uses its own client's subagents, and
 when that client's tokens run low the master winds down and a session of
 another client continues as master through the usual handoff. Pseudo-subagents
-of another vendor ([Muse](muse.md), [Antigravity](antigravity.md),
+of another vendor ([Antigravity](antigravity.md),
 [Luna reserve](luna-reserve.md)) serve only read-only work: hostile review at
 decision points, recon, and plan critique, where cross-vendor calls need no
 approvals and add model diversity. Prefer them for such work whenever they

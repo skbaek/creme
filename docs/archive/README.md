@@ -8,6 +8,9 @@ internal cross-references keep their original paths.
 - `execution-pre-master.md` — the single-lead sections of the execution guide.
 - `goal-pre-master.md` — the goal guide's rationale for the retired goal
   sections.
+- `muse.md` — the Muse pseudo-subagent guide (was `docs/guides/muse.md`), moved
+  whole on 2026-12-12 after Muse became unavailable on 2026-12-11. The broker
+  code, its tests, and the Muse section of `docs/setup.md` remain.
 - `migration.md` — the one-time Elanc/Plans-to-Creme migration notes (was
   `docs/migration.md`).
 - `acceptance/` — dated v0.1 acceptance records for clean-room, independent

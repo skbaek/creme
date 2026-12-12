@@ -84,13 +84,6 @@ ownership. An observation timeout alone never authorizes a restart.
   those after every compaction before the next action. Keep durable green
   checkpoints and hand off when the context no longer supports the next
   coherent unit.
-- **Muse.** No notification channel reaches the master, so briefs state all
-  three: bound every poll (interval at most 10 minutes, at most 6 rounds; at
-  the cap, checkpoint, write the state brief and report back for re-dispatch,
-  never extend in place); refresh an uncommitted `STATE-BRIEF.md` at the
-  worktree root at least every 30 minutes during a gate, without moving HEAD,
-  so the master can tell stuck from slow by mtime; and hand off when the
-  context no longer supports the next coherent unit.
 
 ## Sizing a worker
 
@@ -149,8 +142,7 @@ since 2026-12) and Luna (`gpt-6-luna`) remain available for efficient bounded wo
 (`claude-fable-5-2`), **Opus 5.5** (`claude-opus-5-5`), **Sonnet 5.5**
 (`claude-sonnet-5-5`) and **Haiku 5.5** (`claude-haiku-5-5`), each at low,
 medium, high, xhigh or max effort; model-fit refuses any other Claude release for
-a Claude Code population or proposal. Its Muse choice, reconciled 2026-09-11, is
-**muse-spark**, selected at launch with `--model`. Recheck those names at
+a Claude Code population or proposal. Recheck those names at
 launch rather than treating this snapshot as a permanent product catalogue.
 
 Two tiers matter for dispatch, whatever a client calls them:
@@ -189,13 +181,6 @@ work. Do not manufacture an exhaustive grid of empty tasks or count a successful
 launch as a successful task. A reader or reviewer brief restricts its work; that
 alone does not establish a harness-enforced read-only sandbox.
 
-A Muse worker inherits its master's model and effort route; the client offers
-no per-worker model or effort selector. Size a Muse worker by launching (or
-relaunching) the session at the route its hardest brief needs, record that
-session route in the board and the state brief instead of a per-worker
-selection, and get model diversity from a session running a different route
-rather than from a dispatch flag.
-
 **The default is the standard model.** A Claude session strongly prefers Opus
 workers and escalates to Fable only when the added power is clearly necessary
 for a non-delegable judgment, and only after the effort ladder above has been
@@ -203,9 +188,7 @@ walked within Opus; a Fable dispatch is justified in one line in the master
 log. This is a cost-of-power rule, not a capability ranking: do not claim a
 fixed Fable-versus-Opus ordering without a current representative comparison,
 and do not read the default as a reason to under-size a genuinely frontier
-judgment. A Muse session has no per-worker choice to prefer: its workers
-inherit its route, so the session itself is launched at the effort its hardest
-brief needs.
+judgment.
 
 Model diversity is a separate reason to choose a model. An independent review
 of work produced by one model is more useful from another, and the audit and
@@ -240,11 +223,6 @@ mode, not a higher intelligence effort:
 | 4 | Extra High | `xhigh` / extra | `xhigh` | Hard architecture, proof strategy, integration, or ambiguous diagnosis that benefits from sustained reasoning. |
 | 5 | Max | `max` | `max` | The intelligence ceiling: the hardest quality-first, non-delegable reasoning chains. Compare against position 4; more effort can add latency or overthinking without a measured gain. |
 | orchestration | Ultra: Max reasoning with automatic task delegation | `ultracode` / Ultra: automatic multi-agent orchestration; recheck its effective lead effort at launch | `ultra`; recheck its exact orchestration semantics at launch | Choose an orchestration mode when automatic decomposition across genuinely independent workstreams is itself desired. Do not infer one client's exact lead-reasoning semantics from the other's label. |
-
-Muse also accepts `minimal` and `none` below position 1 for trivial bounded
-calls, and its launch default is `high`. Its effort flag is
-`--reasoning-effort`; it applies to the whole session, which its workers
-inherit.
 
 Current OpenAI model guidance describes Codex Max as maximum reasoning for one
 task and Codex Ultra as maximum reasoning with automatic task delegation. The

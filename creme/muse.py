@@ -78,7 +78,7 @@ BOOTSTRAP_TEXT = "Creme pseudo-subagent session bootstrap (echo provider; no mod
 
 MODES = ("read-only", "write", "lean")
 # Permission profile chosen at bootstrap, and the fixed sandbox posture of the
-# serve host, per mode. See docs/guides/muse.md "Sandbox and approvals".
+# serve host, per mode. See docs/archive/muse.md "Sandbox and approvals".
 PROFILES = {"read-only": ":read-only", "write": ":ask-me", "lean": ":ask-me"}
 SERVE_FLAGS = {
     "read-only": ("--disable-write", "--sandbox-network", "restricted"),

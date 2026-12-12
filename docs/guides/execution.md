@@ -316,7 +316,7 @@ as a single-module unit always was. A refusal about another session's hold is
 waited out for the whole batch. The walk stops at the first unit that fails, is
 refused (single module), or retracts twice, naming the modules left unbuilt
 (siblings of a failed batch that Lake finished are built and restore instantly
-on the next run). A Muse or Luna Lean session may use the same walk: the plain
+on the next run). A Luna Lean session may use the same walk: the plain
 form and `lake-build GOAL --walk [--wait N] -- MODULES` are the only build
 commands its broker approves by rule.
 

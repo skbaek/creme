@@ -297,7 +297,7 @@ needed, `last-message.md`. `status` and `--preflight-only` are quick. For
 anything that may need steering, follow-up, or approvals, use a brokered
 session instead (see the [Claude Code recipe](#claude-code-recipe)).
 
-From **Codex** or **Muse**, run the same command through the shell from the
+From **Codex**, run the same command through the shell from the
 Creme checkout. A Codex session must not substitute its own model selector or
 `codex exec` for this command.
 
@@ -508,7 +508,7 @@ from the records, and `resume` continues a thread.
 5. `stop SESSION` when done, then check that its line says
    `stop_audit=PASS`.
 
-Codex and Muse masters use the same commands through their shell. The run
+Codex masters use the same commands through their shell. The run
 directory of a session is never a substitute for verification: its final
 message is a worker summary.
 

@@ -84,9 +84,6 @@ user, as a decision packet with a recommendation.
    common-library-first workflow; see the
    [Blanc task map](docs/guides/blanc-task-map.md).
 
-Muse sessions only: the edit/create tools admit only this workspace, so edit a
-sibling with `scripts/muse-edit-file` (see `--help`).
-
 ## Lean proof work
 
 Use the `lean-inspector` skill for proof-state analysis and `lean-prover` when
@@ -160,8 +157,7 @@ step.
 Luna reserve pseudo-subagents are used only when the user instructs it,
 through `python3 -m creme luna-reserve`; read
 [the Luna reserve guide](docs/guides/luna-reserve.md) first. Antigravity (`agy`) pseudo-subagents follow the same rule,
-through `python3 -m creme antigravity` ([guide](docs/guides/antigravity.md)), and so do Muse
-pseudo-subagents, through `python3 -m creme muse` ([guide](docs/guides/muse.md)).
+through `python3 -m creme antigravity` ([guide](docs/guides/antigravity.md)).
 
 ## Git and completion
 

@@ -59,11 +59,11 @@ See [request examples and adapters](model-fit-episodes.md) for complete schemas.
 `prepare` both records the predeclared task and selects its setting. Repeating
 it with the same episode ID and identical request returns the same decision,
 without advancing a clock. A read of `table` or `health` is not a new opportunity.
-The execution client owns the clock: a Codex master dispatching Muse work updates
-Muse evidence, not Codex's clock. Features and context bands are declared before
+The execution client owns the clock: a Claude master dispatching Luna reserve work
+updates Luna reserve evidence, not Claude Code's clock. Features and context bands are declared before
 outcomes; do not cherry-pick easier tasks for probes and generalize to a full row.
 
-For a brokered task pass `--episode ID` to `muse start` or `luna-reserve start`
+For a brokered task pass `--episode ID` to `luna-reserve start`
 (and `--fit-dir` when using a nondefault store). The binding is persisted before
 the first turn, follows resumed sessions, and captures actual run identity and
 terminal evidence automatically. Each bound session is one task, including its
@@ -84,7 +84,6 @@ cached input and reasoning already included in totals are not added again.
 | Route | Current capture boundary |
 |---|---|
 | Native Codex | Combined acceptance imports an owned fresh rollout or an explicit resumed counter window, actual release/effort, and separately measured master windows. A source changing model/effort requires separate attempt windows. |
-| Muse broker | Automatic launch, terminal and measured parent-turn costs. Reminder-agent costs are not exposed in those totals (Muse's own durable log records them as `usage_family: reminder` with `reported: false` and zero counts), and compaction usage is reported separately from the parent completions, so usage stays incomplete and cannot promote a model. |
 | Luna reserve broker | Automatic launch and terminal identity. Thread-cumulative usage requires adjacent rollout windows; the broker record alone is incomplete. |
 | Claude Code Agent tool | Combined acceptance imports a subagent transcript (`claude_code_sources`) with its nested Agent-tool children: release from `message.model` (one known release; a fallback refuses), effort from the agent profile's `effort` 1..5 (low..max). Final usage per response comes from Claude Code's OpenTelemetry export (`creme claude-telemetry serve`, default `runtime/claude-otel` of the model-fit directory) joined by `request_id`; an event and a span of one request count once. Complete only when every response of every included transcript has a telemetry record; telemetry requests carrying an `agent_id` of the run's agents but no transcript entry are added (their model must be that agent's release). A transcript final usage or model that differs from telemetry refuses. Missing telemetry, a missing child transcript, a compaction, or a session request that cannot be attributed (an event without its span, or a record without `request_id`) is a gap, never zero. |
 | Claude Code master | `claude_code_master_windows` measure the master's own top-level transcript between two UTC times, joined to telemetry the same way, and also charge the session's own telemetry requests in the window with no transcript entry and no `agent_id` (auxiliary requests, any model, listed in `observed_models`). A response without telemetry, an unattributable session request in the window, or a compaction leaves the window unknown. Requests the receiver never got (it was down) are invisible; see the episode guide. |

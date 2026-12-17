@@ -48,6 +48,14 @@ points at Creme. Commands and pass criteria for every gate are in Blanc's
   the master: the Jaune edit and the pin move that delivers it are outside a
   Blanc brief.
 
+## Before writing or changing a headline statement
+
+A headline is a statement a person is meant to read and rely on. If the goal
+store has `guide/headline-rules.md`, read it first: every headline of every
+contract meets each rule there that applies to it. Check the finished
+statement and what it reaches against the whole list, not only the line you
+changed. A worker whose brief does not name a headline does not change one.
+
 ## Hitting a wall
 
 - **A heartbeat or recursion-depth limit, or a slow `simp`/`decide`.** README
